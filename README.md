@@ -4,7 +4,7 @@ A native, open-source mobile app for [OpenInbox](https://github.com/sums001/Open
 
 It works with **any** OpenInbox server: point it at yours (`mail.example.com`), connect, and read and send your mail from your phone, with notifications.
 
-> **Status: planning.** Nothing to install yet. This repository holds the plan; the app and the server changes it needs come next. The work on the OpenInbox side is tracked upstream in [sums001/OpenInbox#49](https://github.com/sums001/OpenInbox/issues/49).
+> **Status: early development.** The first screens work against a real OpenInbox server: add a server, connect with an Inbox API key, read and search your mail, reply and send, star, archive, delete. Connecting by QR code or browser sign-in, notifications and offline mail come next. Nothing to install from a store yet. The work on the OpenInbox side is tracked upstream in [sums001/OpenInbox#49](https://github.com/sums001/OpenInbox/issues/49).
 
 ## What it will do
 
@@ -32,6 +32,29 @@ More in [Architecture](docs/architecture.md).
 | 2. Android MVP | Add a server, connect (QR or browser), mailboxes and folders, read threads, compose, reply, forward, archive, trash, star, search. |
 | 3. Notifications and offline | UnifiedPush, offline cache, attachments, several accounts. |
 | 4. iOS and releases | iOS build and push gateway. Releases on GitHub (APK), F-Droid, Google Play and the App Store. |
+
+## Running it
+
+You need Node.js 22 or later, and an OpenInbox server that has the Inbox API ([sums001/OpenInbox#8](https://github.com/sums001/OpenInbox/pull/8)).
+
+```sh
+npm install
+npm start          # then press a for Android, i for iOS, w for the web
+```
+
+Until QR pairing lands, connect with an API key: in OpenInbox, **Settings → API keys**, create one with Read, Send and Modify, and paste it into the app. The web build also needs the server to allow browser apps ([sums001/OpenInbox#51](https://github.com/sums001/OpenInbox/pull/51)); the Android and iOS apps don't.
+
+```sh
+npm test           # unit tests
+npm run typecheck
+npm run lint
+```
+
+The code:
+- `src/app/`: the screens (Expo Router).
+- `src/api/`: the Inbox API client.
+- `src/accounts/`: accounts and tokens in secure storage.
+- `src/components/`: shared pieces, including the sandboxed mail view.
 
 ## Contributing
 

@@ -1,0 +1,134 @@
+// A small client for an OpenInbox server's Inbox API. Every request carries the device's token;
+// errors come back as ApiError with the server's code and message.
+import type { Mailbox, Me, Message, SendInput, SendResult, ThreadAction, ThreadDetail, ThreadPage, ThreadSummary, View } from './types';
+
+export class ApiError extends Error {
+  constructor(
+    public status: number,
+    public code: string,
+    message: string,
+    // Seconds to wait, for a 429.
+    public retryAfter?: number,
+  ) {
+    super(message);
+  }
+}
+
+// Plain HTTP is only for a server on this machine or the Android emulator's host, while developing.
+const LOCAL = /^(localhost|127\.0\.0\.1|10\.0\.2\.2|\[::1\])(:\d+)?$/;
+
+// "mail.example.com", "https://mail.example.com/mail/inbox" → "https://mail.example.com".
+export function normalizeServer(input: string): string {
+  const raw = input.trim();
+  if (!raw) throw new ApiError(0, 'no_server', "Enter your OpenInbox server's address.");
+  let url: URL;
+  try {
+    url = new URL(/^[a-z]+:\/\//i.test(raw) ? raw : `https://${raw}`);
+  } catch {
+    throw new ApiError(0, 'bad_server', "That doesn't look like a web address.");
+  }
+  if (url.protocol === 'http:' && !LOCAL.test(url.host)) {
+    throw new ApiError(0, 'insecure_server', 'The server must use HTTPS.');
+  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') {
+    throw new ApiError(0, 'bad_server', "That doesn't look like a web address.");
+  }
+  return `${url.protocol}//${url.host}`;
+}
+
+type Fetch = typeof fetch;
+
+// Browsers refuse fetch called as a method of another object ("Illegal invocation").
+const globalFetch: Fetch = (input, init) => fetch(input, init);
+
+async function readError(res: Response): Promise<ApiError> {
+  let code = `http_${res.status}`;
+  let message = `The server answered ${res.status}.`;
+  try {
+    const body = (await res.json()) as { error?: { code?: string; message?: string } };
+    if (body.error?.code) code = body.error.code;
+    if (body.error?.message) message = body.error.message;
+  } catch {
+    // not JSON
+  }
+  const retry = Number(res.headers.get('Retry-After'));
+  return new ApiError(res.status, code, message, Number.isFinite(retry) && retry > 0 ? retry : undefined);
+}
+
+// Confirms the address is an OpenInbox server, and returns its version.
+export async function checkServer(server: string, fetchImpl: Fetch = globalFetch): Promise<{ version: string }> {
+  let res: Response;
+  try {
+    res = await fetchImpl(`${server}/api/health`, { headers: { Accept: 'application/json' } });
+  } catch {
+    throw new ApiError(0, 'unreachable', `Can't reach ${server}. Check the address and your connection.`);
+  }
+  const body = (await res.json().catch(() => null)) as { ok?: boolean; version?: string } | null;
+  if (!res.ok || !body?.ok) throw new ApiError(res.status, 'not_openinbox', `${server} doesn't look like an OpenInbox server.`);
+  return { version: body.version ?? 'unknown' };
+}
+
+export class InboxApi {
+  constructor(
+    readonly server: string,
+    private token: string,
+    private fetchImpl: Fetch = globalFetch,
+  ) {}
+
+  async request<T>(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
+    let res: Response;
+    const fetchImpl = this.fetchImpl;
+    try {
+      res = await fetchImpl(`${this.server}/api/v1${path}`, {
+        method,
+        headers: {
+          Accept: 'application/json',
+          Authorization: `Bearer ${this.token}`,
+          ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+          ...headers,
+        },
+        body: body !== undefined ? JSON.stringify(body) : undefined,
+      });
+    } catch {
+      throw new ApiError(0, 'unreachable', `Can't reach ${this.server}.`);
+    }
+    if (!res.ok) throw await readError(res);
+    return (await res.json()) as T;
+  }
+
+  me() {
+    return this.request<Me>('GET', '/me');
+  }
+
+  async mailboxes(): Promise<Mailbox[]> {
+    return (await this.request<{ mailboxes: Mailbox[] }>('GET', '/mailboxes')).mailboxes;
+  }
+
+  threads(p: { view: View; mailbox?: number | 'all'; cursor?: string | null; limit?: number }) {
+    const q = new URLSearchParams({ view: p.view, mailbox: String(p.mailbox ?? 'all'), limit: String(p.limit ?? 30) });
+    if (p.cursor) q.set('cursor', p.cursor);
+    return this.request<ThreadPage>('GET', `/threads?${q}`);
+  }
+
+  thread(id: number) {
+    return this.request<ThreadDetail>('GET', `/threads/${id}`);
+  }
+
+  message(id: number) {
+    return this.request<Message>('GET', `/messages/${id}`);
+  }
+
+  async search(q: string, mailbox: number | 'all' = 'all'): Promise<ThreadSummary[]> {
+    const params = new URLSearchParams({ q, mailbox: String(mailbox), limit: '50' });
+    return (await this.request<{ threads: ThreadSummary[] }>('GET', `/search?${params}`)).threads;
+  }
+
+  act(threadIds: number[], action: ThreadAction) {
+    return this.request<{ ok: true; count: number }>('POST', '/threads/actions', { threadIds, action });
+  }
+
+  // The Idempotency-Key makes a retried send safe: the server returns the first message.
+  send(input: SendInput, idempotencyKey: string) {
+    return this.request<SendResult>('POST', '/messages', input, { 'Idempotency-Key': idempotencyKey });
+  }
+}

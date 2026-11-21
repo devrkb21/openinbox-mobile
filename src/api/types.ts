@@ -1,0 +1,100 @@
+// Shapes of OpenInbox's Inbox API (/api/v1), as documented in the server's API.md.
+
+export interface Address {
+  name: string;
+  address: string;
+}
+
+export interface Me {
+  user: { id: number; email: string; name: string };
+  key: { id: number; scopes: Scope[]; mailboxIds: number[] | null };
+}
+
+export type Scope = 'read' | 'send' | 'modify';
+
+export interface Mailbox {
+  id: number;
+  address: string;
+  displayName: string;
+  kind: 'personal' | 'shared';
+  canSend: boolean;
+  addresses: string[];
+}
+
+export const VIEWS = ['inbox', 'starred', 'sent', 'drafts', 'snoozed', 'archive', 'allmail', 'spam', 'trash'] as const;
+export type View = (typeof VIEWS)[number];
+
+export interface ThreadSummary {
+  id: number;
+  mailboxId: number;
+  folder: string;
+  subject: string;
+  snippet: string;
+  participants: Address[];
+  messageCount: number;
+  unreadCount: number;
+  draftCount: number;
+  hasAttachments: boolean;
+  starred: boolean;
+  lastMessageAt: number;
+  snoozedUntil: number | null;
+  labels: number[];
+}
+
+export interface Attachment {
+  id: number;
+  filename: string;
+  contentType: string;
+  size: number;
+  inline: boolean;
+  contentId: string | null;
+  stored: boolean;
+}
+
+export interface Message {
+  id: number;
+  direction: 'in' | 'out';
+  status: string;
+  from: Address;
+  to: Address[];
+  cc: Address[];
+  bcc?: Address[];
+  replyTo: Address | null;
+  subject: string;
+  snippet: string;
+  sentAt: number;
+  isRead: boolean;
+  text: string;
+  html: string | null;
+  htmlDeferred?: boolean;
+  messageId: string | null;
+  attachments: Attachment[];
+}
+
+export interface ThreadDetail {
+  thread: ThreadSummary;
+  messages: Message[];
+}
+
+export interface ThreadPage {
+  threads: ThreadSummary[];
+  nextCursor: string | null;
+}
+
+export type ThreadAction = 'read' | 'unread' | 'star' | 'unstar' | 'archive' | 'inbox' | 'spam' | 'notspam' | 'trash';
+
+export interface SendInput {
+  from: string;
+  to: (string | Address)[];
+  cc?: (string | Address)[];
+  subject: string;
+  text: string;
+  inReplyTo?: number;
+}
+
+export interface SendResult {
+  id: number;
+  threadId: number;
+  status: 'sent' | 'scheduled' | 'failed' | 'sending' | 'draft';
+  error: string | null;
+}
