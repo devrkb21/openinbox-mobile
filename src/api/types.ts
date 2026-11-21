@@ -111,6 +111,8 @@ export interface SendResult {
   threadId: number;
   status: 'sent' | 'scheduled' | 'failed' | 'sending' | 'draft';
   error: string | null;
+  // Set when a failed send will be retried by the server; without it, the failure is final.
+  retryAt?: number | null;
   sendAt?: number | null;
 }
 
