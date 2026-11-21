@@ -73,6 +73,9 @@ export class InboxApi {
     readonly server: string,
     private token: string,
     private fetchImpl: Fetch = globalFetch,
+    // Called when the server no longer accepts the token: the phone was disconnected in OpenInbox
+    // (Settings → Devices) or its API key was deleted.
+    private onRevoked?: () => void,
   ) {}
 
   async request<T>(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
@@ -92,6 +95,7 @@ export class InboxApi {
     } catch {
       throw new ApiError(0, 'unreachable', `Can't reach ${this.server}.`);
     }
+    if (res.status === 401) this.onRevoked?.();
     if (!res.ok) throw await readError(res);
     return (await res.json()) as T;
   }

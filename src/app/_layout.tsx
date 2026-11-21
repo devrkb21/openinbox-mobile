@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { AppState, Platform } from 'react-native';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
 import { AccountProvider } from '@/accounts/AccountProvider';
 import { useTheme } from '@/lib/theme';
@@ -21,6 +22,12 @@ export default function RootLayout() {
       }),
   );
   const t = useTheme();
+  // Coming back to the app counts as focus: what's stale is fetched again, as a browser tab does.
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    const sub = AppState.addEventListener('change', (state) => focusManager.setFocused(state === 'active'));
+    return () => sub.remove();
+  }, []);
   return (
     <SafeAreaProvider>
       <QueryClientProvider client={client}>

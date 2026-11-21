@@ -1,3 +1,4 @@
+import { describeDevice } from '../device-name';
 import { participantsLabel, parseRecipients, quote, replySubject, shortDate } from '../format';
 import { hasRemoteImages, mailDocument } from '../html';
 
@@ -56,5 +57,20 @@ describe('html', () => {
     expect(hasRemoteImages('<div style="background:url(https://x.test/a.png)">')).toBe(true);
     expect(hasRemoteImages('<img src="cid:logo">')).toBe(false);
     expect(hasRemoteImages(null)).toBe(false);
+  });
+});
+
+describe('describeDevice', () => {
+  const base = { os: 'android', brand: null, manufacturer: null, modelName: null, osName: null };
+  it('names a phone by its make and model, not the name set in its settings', () => {
+    expect(describeDevice({ ...base, brand: 'google', manufacturer: 'Google', modelName: 'Pixel 8' })).toBe('Google Pixel 8');
+    expect(describeDevice({ ...base, brand: 'samsung', manufacturer: 'samsung', modelName: 'SM-S911B' })).toBe('Samsung SM-S911B');
+    expect(describeDevice({ ...base, brand: 'Redmi', manufacturer: 'Xiaomi', modelName: 'Redmi Note 12' })).toBe('Redmi Note 12');
+    expect(describeDevice({ ...base, os: 'ios', brand: 'Apple', manufacturer: 'Apple', modelName: 'iPhone 15 Pro' })).toBe('iPhone 15 Pro');
+  });
+  it('falls back when the model is unknown, and names a browser by its system', () => {
+    expect(describeDevice({ ...base, manufacturer: 'OnePlus' })).toBe('OnePlus phone');
+    expect(describeDevice(base)).toBe('Phone');
+    expect(describeDevice({ ...base, os: 'web', osName: 'Linux' })).toBe('Browser on Linux');
   });
 });

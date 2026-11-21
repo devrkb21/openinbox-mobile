@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ApiError } from '@/api/client';
 import type { Message, ThreadAction } from '@/api/types';
 import { useAccounts } from '@/accounts/AccountProvider';
+import { Disconnected } from '@/components/Disconnected';
 import { MailBody } from '@/components/MailBody';
 import { Centered, ErrorText } from '@/components/ui';
 import { addressLabel, fullDate } from '@/lib/format';
@@ -16,7 +17,7 @@ import { useTheme } from '@/lib/theme';
 export default function Thread() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const threadId = Number(id);
-  const { api, active, ready } = useAccounts();
+  const { api, active, ready, disconnected } = useAccounts();
   const qc = useQueryClient();
   const t = useTheme();
   const insets = useSafeAreaInsets();
@@ -43,6 +44,7 @@ export default function Thread() {
   }, [unread, api, threadId, qc]);
 
   if (ready && !api) return <Redirect href="/welcome" />;
+  if (disconnected) return <Disconnected />;
   if (!ready || q.isLoading) {
     return (
       <Centered>

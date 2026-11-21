@@ -7,7 +7,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ApiError } from '@/api/client';
 import type { ThreadSummary, View as MailView } from '@/api/types';
 import { useAccounts } from '@/accounts/AccountProvider';
-import { Button, Centered, Chip, ErrorText } from '@/components/ui';
+import { Disconnected } from '@/components/Disconnected';
+import { Centered, Chip, ErrorText } from '@/components/ui';
 import { participantsLabel, shortDate } from '@/lib/format';
 import { useTheme } from '@/lib/theme';
 
@@ -23,7 +24,7 @@ const VIEW_LABELS: [MailView, string][] = [
 ];
 
 export default function Inbox() {
-  const { api, active, ready, remove } = useAccounts();
+  const { api, active, ready, disconnected } = useAccounts();
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const [view, setView] = useState<MailView>('inbox');
@@ -38,6 +39,8 @@ export default function Inbox() {
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.nextCursor,
     enabled: !!api && !search,
+    // New mail shows up without pulling down, and a phone disconnected in OpenInbox finds out.
+    refetchInterval: 30_000,
   });
   const found = useQuery({ queryKey: ['search', active?.id, search, mailbox], queryFn: () => api!.search(search, mailbox), enabled: !!api && !!search });
 
@@ -53,6 +56,7 @@ export default function Inbox() {
     );
   }
   if (!api) return <Redirect href="/welcome" />;
+  if (disconnected) return <Disconnected />;
 
   return (
     <View style={{ flex: 1, backgroundColor: t.bg }}>
@@ -100,13 +104,7 @@ export default function Inbox() {
           )}
         </View>
       )}
-      {error instanceof ApiError && error.status === 401 ? (
-        // The key was removed: the phone was disconnected in OpenInbox, or the API key deleted.
-        <View style={{ padding: 16, gap: 12 }}>
-          <ErrorText>This phone is no longer connected to {api.server.replace(/^https:\/\//, '')}. It was disconnected in OpenInbox, or its key was removed.</ErrorText>
-          <Button title="Connect again" onPress={() => void (active ? remove(active.id) : Promise.resolve()).then(() => router.replace('/welcome'))} />
-        </View>
-      ) : error ? (
+      {error ? (
         <View style={{ padding: 16 }}>
           <ErrorText>{error instanceof ApiError ? error.message : String(error)}</ErrorText>
         </View>

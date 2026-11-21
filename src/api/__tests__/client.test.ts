@@ -93,4 +93,14 @@ describe('InboxApi', () => {
     await expect(api.mailboxes()).rejects.toMatchObject({ status: 429, retryAfter: 12 });
     await expect(api.thread(1)).rejects.toMatchObject({ status: 500, code: 'http_500' });
   });
+
+  it('reports a key the server no longer accepts, and only that', async () => {
+    const f = fakeFetch([json({ error: { code: 'forbidden', message: 'No send scope.' } }, 403), json({ error: { code: 'unauthorized', message: 'Unknown key.' } }, 401)]);
+    const revoked = jest.fn();
+    const api = new InboxApi('https://mail.example.com', 'oik_gone', f.fn, revoked);
+    await expect(api.mailboxes()).rejects.toMatchObject({ status: 403 });
+    expect(revoked).not.toHaveBeenCalled();
+    await expect(api.mailboxes()).rejects.toMatchObject({ status: 401 });
+    expect(revoked).toHaveBeenCalledTimes(1);
+  });
 });

@@ -9,6 +9,8 @@ interface AccountState {
   accounts: Account[];
   active: Account | null;
   api: InboxApi | null;
+  // The server turned the account in use away: the phone was disconnected in OpenInbox.
+  disconnected: boolean;
   // Checks the token with the server, then keeps the account and makes it the one in use.
   connect: (server: string, token: string) => Promise<Account>;
   switchTo: (id: string) => Promise<void>;
@@ -24,6 +26,8 @@ export function AccountProvider({ children }: { children: ReactNode }) {
   const [activeId, setActiveId] = useState<string | null>(null);
   // The token of the account in use, read from secure storage when it changes.
   const [token, setToken] = useState<{ id: string; value: string | null } | null>(null);
+  // Accounts whose token the server refused (401) since the app started.
+  const [revoked, setRevoked] = useState<string[]>([]);
 
   useEffect(() => {
     loadAccounts().then(({ accounts: list, activeId: id }) => {
@@ -45,8 +49,13 @@ export function AccountProvider({ children }: { children: ReactNode }) {
   }, [activeId]);
 
   const active = accounts.find((a) => a.id === activeId) ?? null;
-  const api = useMemo(() => (active && token?.id === active.id && token.value ? new InboxApi(active.server, token.value) : null), [active, token]);
+  const api = useMemo(() => {
+    if (!active || token?.id !== active.id || !token.value) return null;
+    const id = active.id;
+    return new InboxApi(active.server, token.value, undefined, () => setRevoked((r) => (r.includes(id) ? r : [...r, id])));
+  }, [active, token]);
   const ready = loaded && (!active || token?.id === active.id);
+  const disconnected = !!active && revoked.includes(active.id);
 
   const connect = useCallback(
     async (serverInput: string, token: string) => {
@@ -55,6 +64,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
       const account: Account = { id: `${server}#${me.user.id}`, server, userId: me.user.id, email: me.user.email, name: me.user.name };
       const next = await saveAccount(account, token.trim(), accounts);
       qc.clear();
+      setRevoked((r) => r.filter((x) => x !== account.id));
       setAccounts(next);
       setToken({ id: account.id, value: token.trim() });
       setActiveId(account.id);
@@ -76,6 +86,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     async (id: string) => {
       const next = await forgetAccount(id, accounts);
       qc.clear();
+      setRevoked((r) => r.filter((x) => x !== id));
       setAccounts(next);
       if (id === activeId) {
         const fallback = next[0]?.id ?? null;
@@ -86,7 +97,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     [accounts, activeId, qc],
   );
 
-  const value = useMemo<AccountState>(() => ({ ready, accounts, active, api, connect, switchTo, remove }), [ready, accounts, active, api, connect, switchTo, remove]);
+  const value = useMemo<AccountState>(() => ({ ready, accounts, active, api, disconnected, connect, switchTo, remove }), [ready, accounts, active, api, disconnected, connect, switchTo, remove]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

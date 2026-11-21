@@ -6,17 +6,19 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
 import type { Message } from '@/api/types';
 import { useAccounts } from '@/accounts/AccountProvider';
+import { Disconnected } from '@/components/Disconnected';
 import { Button, Centered, ErrorText } from '@/components/ui';
 import { isEmail, parseRecipients, quote, randomKey, replySubject } from '@/lib/format';
 import { useTheme } from '@/lib/theme';
 
 export default function Compose() {
   const { replyTo, threadId } = useLocalSearchParams<{ replyTo?: string; threadId?: string }>();
-  const { api, active, ready } = useAccounts();
+  const { api, active, ready, disconnected } = useAccounts();
   const t = useTheme();
   const boxes = useQuery({ queryKey: ['mailboxes', active?.id], queryFn: () => api!.mailboxes(), enabled: !!api });
   const original = useQuery({ queryKey: ['message', active?.id, replyTo], queryFn: () => api!.message(Number(replyTo)), enabled: !!api && !!replyTo });
   if (ready && !api) return <Redirect href="/welcome" />;
+  if (disconnected) return <Disconnected />;
   if (!ready || boxes.isLoading || (replyTo && original.isLoading)) {
     return (
       <Centered>
