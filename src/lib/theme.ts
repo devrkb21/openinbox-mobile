@@ -1,5 +1,6 @@
 // Colors close to the OpenInbox web app, for light and dark mode.
 import { useColorScheme } from 'react-native';
+import { useSettings } from './settings';
 
 export interface Theme {
   dark: boolean;
@@ -46,6 +47,9 @@ const dark: Theme = {
   success: '#4ade80',
 };
 
+// The phone's light or dark mode, unless Settings picks one.
 export function useTheme(): Theme {
-  return useColorScheme() === 'dark' ? dark : light;
+  const scheme = useColorScheme();
+  const { theme } = useSettings().settings;
+  return (theme === 'system' ? scheme === 'dark' : theme === 'dark') ? dark : light;
 }

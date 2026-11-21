@@ -133,8 +133,31 @@ export class InboxApi {
     return (await this.request<{ threads: ThreadSummary[] }>('GET', `/search?${params}`)).threads;
   }
 
-  act(threadIds: number[], action: ThreadAction) {
-    return this.request<{ ok: true; count: number }>('POST', '/threads/actions', { threadIds, action });
+  // `until` (milliseconds) is for snooze.
+  act(threadIds: number[], action: ThreadAction, until?: number) {
+    return this.request<{ ok: true; count: number }>('POST', '/threads/actions', { threadIds, action, ...(until ? { until } : {}) });
+  }
+
+  // Where an attachment downloads from, and the header that authorizes it: for downloading to a
+  // file on the phone (expo-file-system) rather than into memory.
+  attachmentRequest(id: number): { url: string; headers: Record<string, string> } {
+    return { url: `${this.server}/api/v1/attachments/${id}`, headers: { Authorization: `Bearer ${this.token}` } };
+  }
+
+  // An attachment's bytes, in memory: for the web build, and for forwarding.
+  async attachmentBytes(id: number): Promise<ArrayBuffer> {
+    const { url, headers } = this.attachmentRequest(id);
+    let res: Response;
+    // Called through a local: browsers refuse fetch called as a method of another object.
+    const fetchImpl = this.fetchImpl;
+    try {
+      res = await fetchImpl(url, { headers });
+    } catch {
+      throw new ApiError(0, 'unreachable', `Can't reach ${this.server}.`);
+    }
+    if (res.status === 401) this.onRevoked?.();
+    if (!res.ok) throw await readError(res);
+    return res.arrayBuffer();
   }
 
   // The Idempotency-Key makes a retried send safe: the server returns the first message.

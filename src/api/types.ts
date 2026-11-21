@@ -83,15 +83,27 @@ export interface ThreadPage {
   nextCursor: string | null;
 }
 
-export type ThreadAction = 'read' | 'unread' | 'star' | 'unstar' | 'archive' | 'inbox' | 'spam' | 'notspam' | 'trash';
+// snooze needs `until` (milliseconds); see InboxApi.act.
+export type ThreadAction = 'read' | 'unread' | 'star' | 'unstar' | 'archive' | 'inbox' | 'spam' | 'notspam' | 'trash' | 'snooze' | 'unsnooze';
+
+// A file to send: `content` is base64. Up to 10, at most 20 MB each and 25 MB together.
+export interface OutgoingAttachment {
+  filename: string;
+  contentType: string;
+  content: string;
+}
 
 export interface SendInput {
   from: string;
   to: (string | Address)[];
   cc?: (string | Address)[];
+  bcc?: (string | Address)[];
   subject: string;
   text: string;
   inReplyTo?: number;
+  // Milliseconds since the epoch; more than a minute ahead schedules the message.
+  sendAt?: number;
+  attachments?: OutgoingAttachment[];
 }
 
 export interface SendResult {
@@ -99,4 +111,7 @@ export interface SendResult {
   threadId: number;
   status: 'sent' | 'scheduled' | 'failed' | 'sending' | 'draft';
   error: string | null;
+  sendAt?: number | null;
 }
+
+export const ATTACHMENT_LIMITS = { count: 10, each: 20 * 1024 * 1024, total: 25 * 1024 * 1024 };
