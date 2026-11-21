@@ -104,6 +104,12 @@ export class InboxApi {
     return this.request<Me>('GET', '/me');
   }
 
+  // The admin API: the web app's /api/admin, for a phone allowed to manage the server. Paths are
+  // those of the web app's admin pages, e.g. admin('GET', '/users').
+  admin<T>(method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE', path: string, body?: unknown) {
+    return this.request<T>(method, `/admin${path}`, body);
+  }
+
   // Deletes this phone's own key on the server, so it leaves Settings → Devices. 409 for an API
   // key made by hand, which stays the user's to delete.
   disconnectDevice() {
