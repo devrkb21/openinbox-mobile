@@ -2,7 +2,7 @@
   "expo": {
     "name": "OpenInbox",
     "slug": "openinbox-mobile",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "scheme": "openinbox",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -35,7 +35,14 @@
           "recordAudioAndroid": false
         }
       ],
-      "expo-sharing"
+      "expo-sharing",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "OpenInbox uses your photos only to attach the ones you choose to a message.",
+          "microphonePermission": false
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true

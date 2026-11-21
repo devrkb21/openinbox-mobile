@@ -2,18 +2,27 @@
 
 A native, open-source mobile app for [OpenInbox](https://github.com/sums001/OpenInbox), the free, self-hosted email that runs in your own Cloudflare account.
 
-It works with **any** OpenInbox server: point it at yours (`mail.example.com`), connect, and read and send your mail from your phone, with notifications.
+It works with **any** OpenInbox server: point it at yours (`mail.example.com`), connect, and read and send your mail from your phone.
 
-> **Status: early development.** The first screens work against a real OpenInbox server: connect by scanning a QR code (or typing the code under it), read and search your mail, reply and send, star, archive, delete. Browser sign-in, notifications and offline mail come next. Nothing to install from a store yet. The work on the OpenInbox side is tracked upstream in [sums001/OpenInbox#49](https://github.com/sums001/OpenInbox/issues/49).
+> **Status: early development.** It works against a real OpenInbox server today. Not yet built: browser sign-in, notifications and labels. Nothing to install from a store yet. The work on the OpenInbox side is tracked upstream in [sums001/OpenInbox#49](https://github.com/sums001/OpenInbox/issues/49).
 
-## What it will do
+## What it does
 
-- **Connect in seconds.** Scan a QR code shown in OpenInbox on your computer, or sign in through your server's own sign-in page in the phone's browser. Your password never goes into the app. See [Connecting a phone](docs/connecting.md).
-- **Any server, several accounts.** Every OpenInbox is self-hosted, so the app asks for the server's address. You can add more than one account and server.
-- **Mail.** All your mailboxes and folders, threads, search, labels. Read, reply, forward, archive, star, snooze, move to trash.
+- **Connect in seconds.** Scan the QR code OpenInbox shows on your computer (or type the code under it) and click Allow there. Your password never goes into the app. See [Connecting a phone](docs/connecting.md).
+- **Any server, several accounts.** Every OpenInbox is self-hosted, so the app asks for the server's address. Add more than one account and server, and switch between them. Removing an account also disconnects the phone in OpenInbox.
+- **Your mail.** Inbox, Starred, Sent, Drafts, Snoozed, Archive, Spam and Trash, of all your mailboxes or one. Search like the web app.
+- **Act fast.** Swipe to archive or delete, with Undo. Long-press to select several. Star from the list.
+- **Conversations.** Reply, reply all and forward. Open or share attachments. Snooze, mark unread, spam, move to inbox. See every recipient.
+- **Writing.** Attach photos and files, Cc and Bcc, send later, forward with the original attachments. The app asks before throwing away a message you were writing.
+- **Opens at once.** The mail you last saw is kept on the phone, so the app opens on it, also without a connection, then catches up. New mail shows up every 30 seconds, and when you come back to the app.
+- **Private by default.** Remote images stay blocked until you allow them, as in the web app (or turn them on in Settings). Light, dark or system theme.
+
+## Planned
+
 - **Notifications** that work without the app's publisher holding your server's keys: UnifiedPush on Android, a small push gateway for iOS.
-- **Offline.** Recent mail is kept on the phone, so it opens instantly and can be read without a connection.
-- **Private by default.** Remote images stay blocked until you allow them, as in the web app.
+- **Browser sign-in** for when you only have the phone.
+- **Labels**, once the Inbox API lists them.
+- **Releases:** an APK on GitHub, then F-Droid, Google Play and the App Store.
 
 ## How it fits together
 

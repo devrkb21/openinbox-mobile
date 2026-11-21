@@ -72,6 +72,7 @@ export default function Accounts() {
         </View>
       ))}
       <Button title="Add an account" kind="secondary" onPress={() => router.push('/welcome')} />
+      <Button title="Settings" kind="secondary" onPress={() => router.push('/settings')} />
       <Text style={[styles.note, { color: t.faint }]}>Removing an account deletes it from this phone and disconnects the phone in OpenInbox.</Text>
     </ScrollView>
   );
