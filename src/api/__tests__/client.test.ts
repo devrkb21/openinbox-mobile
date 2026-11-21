@@ -94,6 +94,14 @@ describe('InboxApi', () => {
     await expect(api.thread(1)).rejects.toMatchObject({ status: 500, code: 'http_500' });
   });
 
+  it("disconnects the phone's own key", async () => {
+    const f = fakeFetch([json({ ok: true })]);
+    await new InboxApi('https://mail.example.com', 'oik_phone', f.fn).disconnectDevice();
+    expect(f.calls[0].url).toBe('https://mail.example.com/api/v1/device/disconnect');
+    expect(f.calls[0].init.method).toBe('POST');
+    expect((f.calls[0].init.headers as Record<string, string>).Authorization).toBe('Bearer oik_phone');
+  });
+
   it('reports a key the server no longer accepts, and only that', async () => {
     const f = fakeFetch([json({ error: { code: 'forbidden', message: 'No send scope.' } }, 403), json({ error: { code: 'unauthorized', message: 'Unknown key.' } }, 401)]);
     const revoked = jest.fn();

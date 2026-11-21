@@ -7,7 +7,9 @@ export interface Address {
 
 export interface Me {
   user: { id: number; email: string; name: string };
-  key: { id: number; scopes: Scope[]; mailboxIds: number[] | null };
+  // kind: 'device' for a phone connected by QR code; 'key' for an API key made by hand. Older
+  // servers don't send it.
+  key: { id: number; kind?: 'key' | 'device'; scopes: Scope[]; mailboxIds: number[] | null };
 }
 
 export type Scope = 'read' | 'send' | 'modify';

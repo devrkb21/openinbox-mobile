@@ -104,6 +104,12 @@ export class InboxApi {
     return this.request<Me>('GET', '/me');
   }
 
+  // Deletes this phone's own key on the server, so it leaves Settings → Devices. 409 for an API
+  // key made by hand, which stays the user's to delete.
+  disconnectDevice() {
+    return this.request<{ ok: true }>('POST', '/device/disconnect');
+  }
+
   async mailboxes(): Promise<Mailbox[]> {
     return (await this.request<{ mailboxes: Mailbox[] }>('GET', '/mailboxes')).mailboxes;
   }

@@ -1,7 +1,7 @@
 // The accounts on this phone and the API client of the one in use.
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { InboxApi, normalizeServer } from '@/api/client';
+import { ApiError, InboxApi, normalizeServer } from '@/api/client';
 import { accountToken, forgetAccount, loadAccounts, rememberActive, saveAccount, type Account } from './accounts';
 
 interface AccountState {
@@ -14,7 +14,12 @@ interface AccountState {
   // Checks the token with the server, then keeps the account and makes it the one in use.
   connect: (server: string, token: string) => Promise<Account>;
   switchTo: (id: string) => Promise<void>;
+  // Forgets the account on this phone only.
   remove: (id: string) => Promise<void>;
+  // Disconnects this phone on the server too, then forgets the account. 'api_key' when the
+  // account was connected with an API key made by hand, which keeps working. Throws when the
+  // server can't be reached, so the person can choose to remove it from the phone only.
+  removeAndDisconnect: (id: string) => Promise<'disconnected' | 'api_key'>;
 }
 
 const Ctx = createContext<AccountState | null>(null);
@@ -97,7 +102,30 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     [accounts, activeId, qc],
   );
 
-  const value = useMemo<AccountState>(() => ({ ready, accounts, active, api, disconnected, connect, switchTo, remove }), [ready, accounts, active, api, disconnected, connect, switchTo, remove]);
+  const removeAndDisconnect = useCallback(
+    async (id: string) => {
+      const account = accounts.find((a) => a.id === id);
+      const value = await accountToken(id);
+      let outcome: 'disconnected' | 'api_key' = 'disconnected';
+      if (account && value) {
+        try {
+          await new InboxApi(account.server, value).disconnectDevice();
+        } catch (e) {
+          // 401: already disconnected. 409: an API key made by hand. 404: a server without this.
+          if (!(e instanceof ApiError) || ![401, 404, 409].includes(e.status)) throw e;
+          if (e.status !== 401) outcome = 'api_key';
+        }
+      }
+      await remove(id);
+      return outcome;
+    },
+    [accounts, remove],
+  );
+
+  const value = useMemo<AccountState>(
+    () => ({ ready, accounts, active, api, disconnected, connect, switchTo, remove, removeAndDisconnect }),
+    [ready, accounts, active, api, disconnected, connect, switchTo, remove, removeAndDisconnect],
+  );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
