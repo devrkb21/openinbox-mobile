@@ -36,12 +36,12 @@ export function normalizeServer(input: string): string {
   return `${url.protocol}//${url.host}`;
 }
 
-type Fetch = typeof fetch;
+export type Fetch = typeof fetch;
 
 // Browsers refuse fetch called as a method of another object ("Illegal invocation").
-const globalFetch: Fetch = (input, init) => fetch(input, init);
+export const globalFetch: Fetch = (input, init) => fetch(input, init);
 
-async function readError(res: Response): Promise<ApiError> {
+export async function readError(res: Response): Promise<ApiError> {
   let code = `http_${res.status}`;
   let message = `The server answered ${res.status}.`;
   try {

@@ -36,7 +36,9 @@ export default function RootLayout() {
           >
             <Stack.Screen name="index" options={{ headerShown: false }} />
             <Stack.Screen name="welcome" options={{ title: 'OpenInbox', headerShown: false }} />
-            <Stack.Screen name="connect" options={{ title: 'Connect' }} />
+            <Stack.Screen name="scan" options={{ title: 'Scan the code' }} />
+            <Stack.Screen name="pair" options={{ title: 'Connect this phone' }} />
+            <Stack.Screen name="connect" options={{ title: 'Connect with an API key' }} />
             <Stack.Screen name="inbox" options={{ title: 'Mail' }} />
             <Stack.Screen name="thread/[id]" options={{ title: '' }} />
             <Stack.Screen name="compose" options={{ title: 'New message', presentation: 'modal' }} />

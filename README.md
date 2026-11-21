@@ -4,7 +4,7 @@ A native, open-source mobile app for [OpenInbox](https://github.com/sums001/Open
 
 It works with **any** OpenInbox server: point it at yours (`mail.example.com`), connect, and read and send your mail from your phone, with notifications.
 
-> **Status: early development.** The first screens work against a real OpenInbox server: add a server, connect with an Inbox API key, read and search your mail, reply and send, star, archive, delete. Connecting by QR code or browser sign-in, notifications and offline mail come next. Nothing to install from a store yet. The work on the OpenInbox side is tracked upstream in [sums001/OpenInbox#49](https://github.com/sums001/OpenInbox/issues/49).
+> **Status: early development.** The first screens work against a real OpenInbox server: connect by scanning a QR code (or typing the code under it), read and search your mail, reply and send, star, archive, delete. Browser sign-in, notifications and offline mail come next. Nothing to install from a store yet. The work on the OpenInbox side is tracked upstream in [sums001/OpenInbox#49](https://github.com/sums001/OpenInbox/issues/49).
 
 ## What it will do
 
@@ -42,7 +42,7 @@ npm install
 npm start          # then press a for Android, i for iOS, w for the web
 ```
 
-Until QR pairing lands, connect with an API key: in OpenInbox, **Settings → API keys**, create one with Read, Send and Modify, and paste it into the app. The web build also needs the server to allow browser apps ([sums001/OpenInbox#51](https://github.com/sums001/OpenInbox/pull/51)); the Android and iOS apps don't.
+To connect, open **Settings → Devices → Connect a phone** in OpenInbox and scan the code (or type it). This needs an OpenInbox with QR pairing ([sums001/OpenInbox#53](https://github.com/sums001/OpenInbox/pull/53)). On an older OpenInbox, choose **Connect with an API key** instead: in OpenInbox, **Settings → API keys**, create one with Read, Send and Modify, and paste it into the app. The web build also needs the server to allow browser apps ([sums001/OpenInbox#51](https://github.com/sums001/OpenInbox/pull/51)); the Android and iOS apps don't.
 
 ```sh
 npm test           # unit tests
@@ -52,7 +52,7 @@ npm run lint
 
 The code:
 - `src/app/`: the screens (Expo Router).
-- `src/api/`: the Inbox API client.
+- `src/api/`: the Inbox API client, and connecting by QR code (`pairing.ts`).
 - `src/accounts/`: accounts and tokens in secure storage.
 - `src/components/`: shared pieces, including the sandboxed mail view.
 
