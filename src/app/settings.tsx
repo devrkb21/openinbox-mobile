@@ -6,6 +6,7 @@ import Constants from 'expo-constants';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAccounts } from '@/accounts/AccountProvider';
+import { useMe } from '@/accounts/useMe';
 import { useToast } from '@/components/Toast';
 import { Chip } from '@/components/ui';
 import { confirm } from '@/lib/confirm';
@@ -21,6 +22,7 @@ export default function SettingsScreen() {
   const toast = useToast();
   const { settings, update } = useSettings();
   const { accounts, active } = useAccounts();
+  const { canAdmin, isAdminRole } = useMe();
 
   const choose = <K extends keyof Settings>(key: K, value: Settings[K]) => {
     haptics.select();
@@ -55,6 +57,16 @@ export default function SettingsScreen() {
           </View>
         </Row>
       </Section>
+
+      {canAdmin ? (
+        <Section title="Administration" note="Manage users, inboxes and domains of this OpenInbox.">
+          <Link label="Administration" detail="Overview, users, inboxes, domains, mail flow, activity" onPress={() => router.push('/admin')} />
+        </Section>
+      ) : isAdminRole ? (
+        <Section title="Administration" note="You're an admin, but this phone was connected without admin access. Remove the account, connect again, and tick Admin access when you allow the phone.">
+          <Link label="Administration" detail="Not allowed on this phone" onPress={() => router.push('/admin')} />
+        </Section>
+      ) : null}
 
       <Section title="Accounts">
         <Link

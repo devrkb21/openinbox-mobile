@@ -15,6 +15,7 @@ It works with **any** OpenInbox server: point it at yours (`mail.example.com`), 
 - **Conversations.** Reply, reply all and forward. Open or share attachments. Snooze, mark unread, spam, move to inbox. See every recipient.
 - **Writing.** Attach photos and files, Cc and Bcc, send later, forward with the original attachments. The app asks before throwing away a message you were writing.
 - **Opens at once.** The mail you last saw is kept on the phone, so the app opens on it, also without a connection, then catches up. New mail shows up every 30 seconds, and when you come back to the app.
+- **Administration, for admins.** Allow the phone with Admin access when connecting it, and manage the server from Settings → Administration: an overview with problems, users (add, edit, reset passwords and two-factor), inboxes (aliases and members), domains (health, repair, catch-all, DMARC), mail flow (failed sends, suppressed and blocked addresses) and activity. Changes to the server's credentials stay in the web app. Needs [sums001/OpenInbox#58](https://github.com/sums001/OpenInbox/pull/58).
 - **Private by default.** Remote images stay blocked until you allow them, as in the web app (or turn them on in Settings). Light, dark or system theme.
 
 ## Planned

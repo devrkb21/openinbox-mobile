@@ -1,6 +1,6 @@
 {
   "name": "openinbox-mobile",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "Native, open-source mobile app for OpenInbox.",
   "license": "MIT",
