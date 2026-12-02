@@ -1,31 +1,56 @@
-// Settings: how the app looks, images in mail, the mail kept on this phone, and about the app.
+// Settings: how the app looks, new-mail alerts, images in mail, the mail kept on this phone, and
+// about the app.
 import { useState, type ReactNode } from 'react';
-import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Linking, ScrollView, View } from 'react-native';
 import { router } from 'expo-router';
 import Constants from 'expo-constants';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useQueryClient } from '@tanstack/react-query';
+import { Bell, Bug, Code, HardDrive, Image as ImageIcon, Info, Lock, Shield, SunMoon, Users } from 'lucide-react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAccounts } from '@/accounts/AccountProvider';
-import { useMe } from '@/accounts/useMe';
-import { useToast } from '@/components/Toast';
-import { Chip } from '@/components/ui';
 import { syncPushToken } from '@/accounts/push-sync';
+import { useMe } from '@/accounts/useMe';
+import { Row, Section } from '@/components/Rows';
+import { useToast } from '@/components/Toast';
 import { confirm, inform } from '@/lib/confirm';
-import { getPushToken, pushSupported } from '@/lib/push';
 import { haptics } from '@/lib/haptics';
+import { getPushToken, pushSupported } from '@/lib/push';
 import { useSettings, type Settings } from '@/lib/settings';
 import { useTheme } from '@/lib/theme';
+import { AppBar, Segmented, space, Switch, Txt } from '@/ui';
 
 const SOURCE = 'https://github.com/devrkb21/openinbox-mobile';
+const PRIVACY = `${SOURCE}/blob/main/PRIVACY.md`;
+
+const THEMES: { value: Settings['theme']; label: string }[] = [
+  { value: 'system', label: 'System' },
+  { value: 'light', label: 'Light' },
+  { value: 'dark', label: 'Dark' },
+];
+const IMAGES: { value: Settings['images']; label: string }[] = [
+  { value: 'ask', label: 'Ask' },
+  { value: 'always', label: 'Always' },
+];
+
+const open = (url: string) => void Linking.openURL(url).catch(() => undefined);
+
+// A choice of a few, under the row that names it.
+function Choice({ children }: { children: ReactNode }) {
+  return <View style={{ paddingHorizontal: space.lg, paddingBottom: space.lg }}>{children}</View>;
+}
 
 export default function SettingsScreen() {
   const t = useTheme();
+  const insets = useSafeAreaInsets();
   const qc = useQueryClient();
   const toast = useToast();
   const { settings, update } = useSettings();
   const { accounts, active } = useAccounts();
   const { canAdmin, isAdminRole } = useMe();
-  const [pushBusy, setPushBusy] = useState(false);
+  // What the switch is on its way to while the phone and the servers are asked; null when settled.
+  const [pushGoing, setPushGoing] = useState<boolean | null>(null);
+  const canPush = pushSupported();
 
   const choose = <K extends keyof Settings>(key: K, value: Settings[K]) => {
     haptics.select();
@@ -33,10 +58,11 @@ export default function SettingsScreen() {
   };
 
   // On: ask the phone for permission and a token first, so a refusal shows here and the switch
-  // stays off. Off: take the token back from every server.
+  // goes back to off. Off: take the token back from every server.
   const setNotifications = async (on: boolean) => {
+    if (pushGoing !== null || on === settings.notifications) return;
     haptics.select();
-    setPushBusy(true);
+    setPushGoing(on);
     try {
       if (!on) {
         update({ notifications: false });
@@ -53,7 +79,7 @@ export default function SettingsScreen() {
     } catch (e) {
       inform("Notifications can't be turned on", e instanceof Error ? e.message : String(e));
     } finally {
-      setPushBusy(false);
+      setPushGoing(null);
     }
   };
 
@@ -62,114 +88,93 @@ export default function SettingsScreen() {
     if (!ok) return;
     qc.clear();
     await AsyncStorage.removeItem('openinbox.cache').catch(() => undefined);
+    haptics.success();
     toast.show('Cleared');
   };
 
   return (
-    <ScrollView style={{ backgroundColor: t.bg }} contentContainerStyle={styles.page}>
-      <Section title="Appearance">
-        <Row label="Theme">
-          <View style={styles.chips}>
-            <Chip label="System" active={settings.theme === 'system'} onPress={() => choose('theme', 'system')} />
-            <Chip label="Light" active={settings.theme === 'light'} onPress={() => choose('theme', 'light')} />
-            <Chip label="Dark" active={settings.theme === 'dark'} onPress={() => choose('theme', 'dark')} />
-          </View>
-        </Row>
-      </Section>
-
-      <Section
-        title="Notifications"
-        note={
-          pushSupported()
-            ? 'An alert says only that mail arrived and for which address, never who sent it or what it says. Your server sends it through Expo and Google or Apple.'
-            : "Notifications aren't available in this build of the app (a browser, a simulator or Expo Go)."
-        }
-      >
-        <Row label="New mail">
-          <View style={styles.chips}>
-            <Chip label="Off" active={!settings.notifications} onPress={() => !pushBusy && settings.notifications && void setNotifications(false)} />
-            <Chip label={pushBusy ? 'Turning on…' : 'On'} active={settings.notifications} onPress={() => !pushBusy && !settings.notifications && void setNotifications(true)} />
-          </View>
-        </Row>
-      </Section>
-
-      <Section title="Privacy" note="Images from the web can tell the sender when you open a message, and where you are. With Ask, each message shows a button to load them.">
-        <Row label="Images in mail">
-          <View style={styles.chips}>
-            <Chip label="Ask" active={settings.images === 'ask'} onPress={() => choose('images', 'ask')} />
-            <Chip label="Always show" active={settings.images === 'always'} onPress={() => choose('images', 'always')} />
-          </View>
-        </Row>
-      </Section>
-
-      {canAdmin ? (
-        <Section title="Administration" note="Manage users, inboxes and domains of this OpenInbox.">
-          <Link label="Administration" detail="Overview, users, inboxes, domains, mail flow, activity" onPress={() => router.push('/admin')} />
+    <View style={{ flex: 1, backgroundColor: t.bg }}>
+      <AppBar title="Settings" border />
+      <ScrollView contentContainerStyle={{ padding: space.lg, paddingBottom: insets.bottom + space.xxxl, gap: space.xl, maxWidth: 640, width: '100%', alignSelf: 'center' }}>
+        <Section title="Appearance">
+          <Row first icon={SunMoon} label="Theme" />
+          <Choice>
+            <Segmented value={settings.theme} options={THEMES} onChange={(v) => choose('theme', v)} />
+          </Choice>
         </Section>
-      ) : isAdminRole ? (
-        <Section title="Administration" note="You're an admin, but this phone was connected without admin access. Remove the account, connect again, and tick Admin access when you allow the phone.">
-          <Link label="Administration" detail="Not allowed on this phone" onPress={() => router.push('/admin')} />
+
+        <Section
+          title="Notifications"
+          note={
+            canPush
+              ? 'An alert says only that mail arrived and for which address, never who sent it or what it says. Your server sends it through Expo and Google or Apple.'
+              : "Notifications aren't available in this build of the app (a browser, a simulator or Expo Go)."
+          }
+        >
+          <Row
+            first
+            icon={Bell}
+            label="New mail"
+            detail={pushGoing === null ? 'An alert when mail arrives' : pushGoing ? 'Turning on…' : 'Turning off…'}
+            right={
+              <Switch
+                label="New mail notifications"
+                value={pushGoing ?? settings.notifications}
+                onChange={(on) => void setNotifications(on)}
+                // Where alerts can't work there's nothing to turn on, only something to turn off.
+                disabled={pushGoing !== null || (!canPush && !settings.notifications)}
+              />
+            }
+          />
         </Section>
-      ) : null}
 
-      <Section title="Accounts">
-        <Link
-          label={active ? active.email : 'Accounts'}
-          detail={accounts.length > 1 ? `${accounts.length} accounts on this phone` : active?.server.replace(/^https?:\/\//, '')}
-          onPress={() => router.push('/accounts')}
-        />
-      </Section>
+        <Section title="Privacy" note="Images from the web can tell the sender when you open a message, and where you are. With Ask, each message shows a button to load them.">
+          <Row first icon={ImageIcon} label="Images in mail" />
+          <Choice>
+            <Segmented value={settings.images} options={IMAGES} onChange={(v) => choose('images', v)} />
+          </Choice>
+        </Section>
 
-      <Section title="Storage" note="The mail you last saw is kept on this phone for a day, so the app opens at once, also without a connection.">
-        <Link label="Clear mail kept on this phone" onPress={() => void clearCache()} />
-      </Section>
+        {canAdmin ? (
+          <Section title="Administration" note="Manage users, inboxes and domains of this OpenInbox.">
+            <Row first icon={Shield} label="Administration" detail="Overview, users, inboxes, domains, mail flow, activity" onPress={() => router.push('/admin')} />
+          </Section>
+        ) : isAdminRole ? (
+          <Section title="Administration" note="You're an admin, but this phone was connected without admin access. Remove the account, connect again, and tick Admin access when you allow the phone.">
+            <Row first icon={Shield} label="Administration" detail="Not allowed on this phone" onPress={() => router.push('/admin')} />
+          </Section>
+        ) : null}
 
-      <Section title="About">
-        <Link label="OpenInbox Mobile" detail={`Version ${Constants.expoConfig?.version ?? 'unknown'} · open source, MIT license`} onPress={() => Linking.openURL(SOURCE)} />
-        <Link label="Report a problem" detail="Opens the project's issues on GitHub" onPress={() => Linking.openURL(`${SOURCE}/issues`)} />
-      </Section>
-    </ScrollView>
-  );
-}
+        <Section title="Accounts">
+          <Row
+            first
+            icon={Users}
+            label={active ? active.email : 'Accounts'}
+            detail={accounts.length > 1 ? `${accounts.length} accounts on this phone` : active?.server.replace(/^https?:\/\//, '')}
+            onPress={() => router.push('/accounts')}
+          />
+        </Section>
 
-function Section({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
-  const t = useTheme();
-  return (
-    <View style={styles.section}>
-      <Text style={[styles.sectionTitle, { color: t.muted }]}>{title}</Text>
-      <View style={[styles.card, { backgroundColor: t.surface, borderColor: t.border }]}>{children}</View>
-      {note ? <Text style={[styles.note, { color: t.faint }]}>{note}</Text> : null}
+        <Section title="Storage" note="The mail you last saw is kept on this phone for a day, so the app opens at once, also without a connection.">
+          <Row first icon={HardDrive} label="Clear cached mail" onPress={() => void clearCache()} />
+        </Section>
+
+        <Section title="About">
+          <Row
+            first
+            icon={Info}
+            label="OpenInbox Mobile"
+            right={
+              <Txt variant="callout" color={t.muted}>
+                Version {Constants.expoConfig?.version ?? 'unknown'}
+              </Txt>
+            }
+          />
+          <Row icon={Code} label="Source code" detail="Open source, MIT license" onPress={() => open(SOURCE)} />
+          <Row icon={Bug} label="Report a problem" detail="Opens the project's issues on GitHub" onPress={() => open(`${SOURCE}/issues`)} />
+          <Row icon={Lock} label="Privacy policy" onPress={() => open(PRIVACY)} />
+        </Section>
+      </ScrollView>
     </View>
   );
 }
-
-function Row({ label, children }: { label: string; children: ReactNode }) {
-  const t = useTheme();
-  return (
-    <View style={styles.row}>
-      <Text style={[styles.label, { color: t.text }]}>{label}</Text>
-      {children}
-    </View>
-  );
-}
-
-function Link({ label, detail, onPress }: { label: string; detail?: string; onPress: () => void }) {
-  const t = useTheme();
-  return (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={({ pressed }) => [styles.row, { opacity: pressed ? 0.6 : 1 }]}>
-      <Text style={[styles.label, { color: t.text }]}>{label}</Text>
-      {detail ? <Text style={{ color: t.muted, fontSize: 13 }}>{detail}</Text> : null}
-    </Pressable>
-  );
-}
-
-const styles = StyleSheet.create({
-  page: { padding: 16, gap: 20, maxWidth: 640, width: '100%', alignSelf: 'center' },
-  section: { gap: 6 },
-  sectionTitle: { fontSize: 13, fontWeight: '600', textTransform: 'uppercase', letterSpacing: 0.5, paddingHorizontal: 4 },
-  card: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 12, overflow: 'hidden' },
-  row: { paddingHorizontal: 14, paddingVertical: 12, gap: 8 },
-  label: { fontSize: 15 },
-  chips: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
-  note: { fontSize: 12.5, lineHeight: 17, paddingHorizontal: 4 },
-});

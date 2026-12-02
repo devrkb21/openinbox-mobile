@@ -1,20 +1,81 @@
 // The accounts on this phone: switch, add another, or remove one. Removing an account also
 // disconnects this phone in OpenInbox, so it leaves Settings → Devices there.
 import { useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, ScrollView, View } from 'react-native';
 import { router } from 'expo-router';
+import { Check, Plus, Trash2, UserRound } from 'lucide-react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Account } from '@/accounts/accounts';
 import { useAccounts } from '@/accounts/AccountProvider';
-import { Button } from '@/components/ui';
+import { Row, Section } from '@/components/Rows';
 import { confirm, inform } from '@/lib/confirm';
+import { haptics } from '@/lib/haptics';
 import { useTheme } from '@/lib/theme';
+import { AppBar, Avatar, Button, EmptyState, HIT, Icon, IconButton, space, Tap, Txt } from '@/ui';
+
+const AVATAR = 44;
 
 const hostOf = (a: Account) => a.server.replace(/^https?:\/\//, '');
+
+function AccountRow({ account, current, busy, locked, first, onUse, onRemove }: { account: Account; current: boolean; busy: boolean; locked: boolean; first: boolean; onUse: () => void; onRemove: () => void }) {
+  const t = useTheme();
+  const name = account.name || account.email;
+  return (
+    <View>
+      {first ? null : <View style={{ height: 1, backgroundColor: t.border, marginLeft: space.lg + AVATAR + space.md }} />}
+      <View style={{ flexDirection: 'row', alignItems: 'center', paddingRight: space.xs }}>
+        <Tap
+          accessibilityRole="button"
+          accessibilityLabel={`${name}, ${hostOf(account)}${current ? ', in use' : ''}`}
+          accessibilityHint="Opens this account's mail"
+          accessibilityState={{ selected: current }}
+          onPress={onUse}
+          disabled={locked}
+          scale={1}
+          highlight={t.surface2}
+          style={{ flex: 1 }}
+        >
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, paddingLeft: space.lg, paddingRight: space.sm, paddingVertical: space.md, minHeight: 72 }}>
+            <Avatar person={{ name: account.name, email: account.email }} size={AVATAR} />
+            <View style={{ flex: 1, gap: 1 }}>
+              <Txt variant="body" weight="semibold" numberOfLines={1}>
+                {name}
+              </Txt>
+              {account.name ? (
+                <Txt variant="callout" color={t.muted} numberOfLines={1}>
+                  {account.email}
+                </Txt>
+              ) : null}
+              <Txt variant="caption" color={t.faint} numberOfLines={1}>
+                {hostOf(account)}
+              </Txt>
+            </View>
+            {current ? <Icon icon={Check} size={20} color={t.primary} strokeWidth={2.25} /> : null}
+          </View>
+        </Tap>
+        {busy ? (
+          <View accessibilityLabel="Removing" style={{ width: HIT, height: HIT, alignItems: 'center', justifyContent: 'center' }}>
+            <ActivityIndicator color={t.muted} />
+          </View>
+        ) : (
+          <IconButton icon={Trash2} label={`Remove ${account.email}`} color={t.muted} size={20} onPress={onRemove} disabled={locked} />
+        )}
+      </View>
+    </View>
+  );
+}
 
 export default function Accounts() {
   const { accounts, active, switchTo, remove, removeAndDisconnect } = useAccounts();
   const t = useTheme();
+  const insets = useSafeAreaInsets();
   const [busy, setBusy] = useState<string | null>(null);
+
+  const use = async (a: Account) => {
+    haptics.select();
+    await switchTo(a.id);
+    router.replace('/inbox');
+  };
 
   const removeAccount = async (a: Account) => {
     const ok = await confirm(
@@ -48,39 +109,33 @@ export default function Accounts() {
   };
 
   return (
-    <ScrollView style={{ backgroundColor: t.bg }} contentContainerStyle={styles.page}>
-      {accounts.map((a) => (
-        <View key={a.id} style={[styles.card, { backgroundColor: t.surface, borderColor: a.id === active?.id ? t.primary : t.border }]}>
-          <Pressable
-            accessibilityRole="button"
-            onPress={async () => {
-              await switchTo(a.id);
-              router.replace('/inbox');
-            }}
-          >
-            <Text style={[styles.name, { color: t.text }]}>{a.name || a.email}</Text>
-            <Text style={{ color: t.muted, fontSize: 13 }}>{a.email}</Text>
-            <Text style={{ color: t.faint, fontSize: 12, marginTop: 2 }}>{hostOf(a)}</Text>
-          </Pressable>
-          {busy === a.id ? (
-            <ActivityIndicator color={t.danger} style={{ alignSelf: 'flex-start' }} />
-          ) : (
-            <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${a.email}`} onPress={() => void removeAccount(a)} hitSlop={8} disabled={!!busy}>
-              <Text style={{ color: t.danger, fontSize: 13, fontWeight: '600' }}>Remove account</Text>
-            </Pressable>
-          )}
+    <View style={{ flex: 1, backgroundColor: t.bg }}>
+      <AppBar title="Accounts" border />
+      {accounts.length === 0 ? (
+        <View style={{ flex: 1, justifyContent: 'center', paddingBottom: insets.bottom + space.xxxl }}>
+          <EmptyState icon={UserRound} title="No accounts on this phone" text="Connect this phone to your OpenInbox to read and send mail here." action={<Button title="Add account" icon={Plus} onPress={() => router.push('/welcome')} />} />
         </View>
-      ))}
-      <Button title="Add an account" kind="secondary" onPress={() => router.push('/welcome')} />
-      <Button title="Settings" kind="secondary" onPress={() => router.push('/settings')} />
-      <Text style={[styles.note, { color: t.faint }]}>Removing an account deletes it from this phone and disconnects the phone in OpenInbox.</Text>
-    </ScrollView>
+      ) : (
+        <ScrollView contentContainerStyle={{ padding: space.lg, paddingBottom: insets.bottom + space.xxl, gap: space.xl, maxWidth: 560, width: '100%', alignSelf: 'center' }}>
+          <Section title="On this phone" note="Removing an account deletes it from this phone and disconnects the phone in OpenInbox.">
+            {accounts.map((a, i) => (
+              <AccountRow
+                key={a.id}
+                account={a}
+                current={a.id === active?.id}
+                busy={busy === a.id}
+                locked={!!busy}
+                first={i === 0}
+                onUse={() => void use(a)}
+                onRemove={() => void removeAccount(a)}
+              />
+            ))}
+          </Section>
+          <Section>
+            <Row first icon={Plus} label="Add account" detail="Another address, or another OpenInbox" onPress={() => router.push('/welcome')} />
+          </Section>
+        </ScrollView>
+      )}
+    </View>
   );
 }
-
-const styles = StyleSheet.create({
-  page: { padding: 16, gap: 12, maxWidth: 560, width: '100%', alignSelf: 'center' },
-  card: { borderWidth: 1.5, borderRadius: 12, padding: 14, gap: 10 },
-  name: { fontSize: 16, fontWeight: '600' },
-  note: { fontSize: 13, lineHeight: 18, textAlign: 'center' },
-});
