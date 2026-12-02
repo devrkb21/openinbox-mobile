@@ -9,17 +9,25 @@
     "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "org.openinbox.mobile"
+      "bundleIdentifier": "com.czbd.openinbox",
+      "buildNumber": "1"
     },
     "android": {
-      "package": "org.openinbox.mobile",
+      "package": "com.czbd.openinbox",
       "adaptiveIcon": {
         "backgroundColor": "#4F46E5",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "versionCode": 1,
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE"
+      ]
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -42,10 +50,24 @@
           "photosPermission": "OpenInbox uses your photos only to attach the ones you choose to a message.",
           "microphonePermission": false
         }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 180,
+          "resizeMode": "contain",
+          "backgroundColor": "#f7f7f8",
+          "dark": {
+            "image": "./assets/splash-icon.png",
+            "backgroundColor": "#0b0b0d"
+          }
+        }
       ]
     ],
     "experiments": {
       "typedRoutes": true
-    }
+    },
+    "description": "Read and send the mail of your own OpenInbox server: connect by scanning a code, no password in the app."
   }
 }
