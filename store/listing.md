@@ -128,4 +128,16 @@ The screenshots show sample mail only (`example.com`), no real addresses. Play n
 
 **App access.** The app needs an account on an OpenInbox server, so Google's reviewers can't get in on their own. Choose "All or some functionality is restricted" and give them a way in: a test account on a server kept for this, with the steps to connect (open the server in a browser, sign in, Settings → Devices → Connect a phone, type the code in the app with "Enter code manually"). Without this, the review is refused.
 
+What to paste into Play Console → App content → App access → Add instructions (fill in the address and password; keep them out of this repository):
+
+> Name: OpenInbox test account
+> Username: the test user's email address
+> Password: the test user's password
+> Any other information:
+> This app is the mobile client for a self-hosted OpenInbox mail server. To connect it:
+> 1. On a computer, open <server address> and sign in with the username and password above.
+> 2. Open Settings (top right menu) → Devices → Connect a phone. A 6-character code appears.
+> 3. In the app, tap "Enter code manually", enter the server address and the code, and tap Allow on the computer.
+> The inbox then opens in the app. You can read, reply and send mail from this account.
+
 **Organization accounts** can publish to Production straight away; the 12-testers-for-14-days rule applies only to personal accounts.
