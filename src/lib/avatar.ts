@@ -2,20 +2,20 @@
 // for an address, so a regular sender is recognizable at a glance.
 import type { Address } from '@/api/types';
 
-// Mid-dark tones, so white initials stay readable on them in light and dark mode.
+// Twelve clearly different hues, each dark enough for white initials in light and dark mode.
 export const AVATAR_COLORS = [
-  '#b91c1c',
-  '#c2410c',
-  '#a16207',
-  '#4d7c0f',
-  '#15803d',
-  '#0f766e',
-  '#0e7490',
-  '#1d4ed8',
-  '#4338ca',
-  '#6d28d9',
-  '#a21caf',
-  '#be185d',
+  '#e11d48', // rose
+  '#ea580c', // orange
+  '#b45309', // amber
+  '#16a34a', // green
+  '#0d9488', // teal
+  '#0284c7', // sky
+  '#2563eb', // blue
+  '#4f46e5', // indigo
+  '#7c3aed', // violet
+  '#c026d3', // fuchsia
+  '#db2777', // pink
+  '#475569', // slate
 ] as const;
 
 // One or two letters: "Ann Smith" → "AS", "ann.smith@x.test" → "AS", "bob@x.test" → "B".

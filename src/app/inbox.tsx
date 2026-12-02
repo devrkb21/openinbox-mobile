@@ -1,19 +1,55 @@
-// The thread list: a view (Inbox, Starred, Sent, …) of all mailboxes or one, with search.
-// Rows can be swiped away, starred, or long-pressed to act on several at once.
+// The mail list: a view (Inbox, Starred, Sent, …) of all mailboxes or one, grouped by day, with
+// search and quick filters. Rows can be swiped away, starred, or long-pressed to act on several at
+// once. The avatar at the top opens the drawer, where accounts, mailboxes and views are picked.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, BackHandler, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { Redirect, router, Stack } from 'expo-router';
+import { ActivityIndicator, BackHandler, RefreshControl, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { Redirect, router } from 'expo-router';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
-import Animated, { LinearTransition } from 'react-native-reanimated';
+import Animated, {
+  Easing,
+  Extrapolation,
+  FadeIn,
+  FadeInDown,
+  FadeOut,
+  FadeOutDown,
+  interpolate,
+  LayoutAnimationConfig,
+  LinearTransition,
+  ReduceMotion,
+  useAnimatedScrollHandler,
+  useAnimatedStyle,
+  useDerivedValue,
+  useSharedValue,
+  withTiming,
+  type SharedValue,
+} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Archive, CircleAlert, Clock, FileText, Inbox, ListFilter, Mail, MailCheck, MailOpen, Paperclip, PenLine, Search, SearchX, Send, ShieldAlert, Star, StarOff, Trash2, X } from 'lucide-react-native';
 import { ApiError } from '@/api/client';
 import type { ThreadAction, ThreadSummary, View as MailView } from '@/api/types';
+import type { Account } from '@/accounts/accounts';
 import { useAccounts } from '@/accounts/AccountProvider';
 import { Disconnected } from '@/components/Disconnected';
-import { ROW_TEXT_INSET, ThreadRow } from '@/components/ThreadRow';
+import { MailDrawer } from '@/components/MailDrawer';
+import { ThreadRow } from '@/components/ThreadRow';
 import { useToast } from '@/components/Toast';
-import { Centered, Chip, ErrorText } from '@/components/ui';
 import { haptics } from '@/lib/haptics';
+import {
+  emptyMessage,
+  filteredEmptyTitle,
+  filtersFor,
+  filterThreads,
+  groupsByDay,
+  listCaption,
+  listItems,
+  mailboxLabel,
+  noResultsTitle,
+  toggleFilter,
+  unreadLabel,
+  VIEW_TITLES,
+  type ListItem,
+  type QuickFilter,
+} from '@/lib/mail-list';
 import { useTheme } from '@/lib/theme';
 import {
   canTrash,
@@ -30,32 +66,70 @@ import {
   type ThreadData,
   type ThreadPages,
 } from '@/lib/thread-list';
+import { AppBar, APP_BAR_HEIGHT, Avatar, Button, Chip, EmptyState, ErrorState, font, HIT, Icon, IconButton, ListSkeleton, motion, radius, shadow, space, Tap, Txt, type LucideIcon } from '@/ui';
 
-const VIEW_LABELS: [MailView, string][] = [
-  ['inbox', 'Inbox'],
-  ['starred', 'Starred'],
-  ['sent', 'Sent'],
-  ['drafts', 'Drafts'],
-  ['snoozed', 'Snoozed'],
-  ['archive', 'Archive'],
-  ['spam', 'Spam'],
-  ['trash', 'Trash'],
-];
+const FILTERS: Record<QuickFilter, { label: string; icon: LucideIcon }> = {
+  unread: { label: 'Unread', icon: Mail },
+  attachments: { label: 'Attachments', icon: Paperclip },
+  starred: { label: 'Starred', icon: Star },
+};
 
+const EMPTY_ICONS: Record<MailView, LucideIcon> = {
+  inbox: MailCheck,
+  starred: Star,
+  snoozed: Clock,
+  sent: Send,
+  drafts: FileText,
+  archive: Archive,
+  allmail: Mail,
+  spam: ShieldAlert,
+  trash: Trash2,
+};
+
+// Built once: a layout animation made while rendering is rebuilt on every render.
 // Rows below one that was swiped away slide up instead of jumping.
 const ROW_MOVE = LinearTransition.duration(200);
+const BAR_IN = FadeInDown.duration(180);
+const BAR_OUT = FadeOutDown.duration(140);
+const FAB_IN = FadeIn.duration(motion.fast);
+const FAB_OUT = FadeOut.duration(100);
+// Starts fast and settles: right for something answering a scroll.
+const EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1);
 
-export default function Inbox() {
-  const { api, active, ready, disconnected } = useAccounts();
+const FAB = 56;
+const FAB_ICON = 22;
+const FAB_PAD = (FAB - FAB_ICON) / 2;
+
+export default function InboxScreen() {
+  const { api, active, ready, disconnected, switchTo } = useAccounts();
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const [view, setView] = useState<MailView>('inbox');
-  const [mailbox, setMailbox] = useState<number | 'all'>('all');
+  // The mailbox picked, and for which account: another account's mailboxes are other mailboxes.
+  const [box, setBox] = useState<{ account: string | undefined; id: number | 'all' }>({ account: undefined, id: 'all' });
   const [query, setQuery] = useState('');
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<number[]>([]);
+  const [filters, setFilters] = useState<QuickFilter[]>([]);
+  const [drawer, setDrawer] = useState(false);
+  // Pulled down by hand. The refetch every 30 seconds shows no spinner.
+  const [refreshing, setRefreshing] = useState(false);
+
+  // How far the list is scrolled, and whether it's on its way down: the bar at the top gets a
+  // line under it, and the compose button shrinks to its icon.
+  const scrollY = useSharedValue(0);
+  const goingDown = useSharedValue(0);
+  const onScroll = useAnimatedScrollHandler((e) => {
+    const y = e.contentOffset.y;
+    const moved = y - scrollY.get();
+    scrollY.set(y);
+    if (y <= 8) goingDown.set(0);
+    else if (moved > 2) goingDown.set(1);
+    else if (moved < -2) goingDown.set(0);
+  });
 
   const account = active?.id;
+  const mailbox = box.account === account ? box.id : 'all';
   const listKey = useMemo(() => (search ? ['search', account, search, mailbox] : ['threads', account, view, mailbox]), [search, account, view, mailbox]);
   const boxes = useQuery({ queryKey: ['mailboxes', account], queryFn: () => api!.mailboxes(), enabled: !!api });
   const list = useInfiniteQuery({
@@ -69,12 +143,20 @@ export default function Inbox() {
   });
   const found = useQuery({ queryKey: ['search', account, search, mailbox], queryFn: () => api!.search(search, mailbox), enabled: !!api && !!search });
 
+  // Search results are spread over every folder but spam and trash, like All mail.
+  const listView: MailView = search ? 'allmail' : view;
   const threads = useMemo(() => (search ? (found.data ?? []) : (list.data?.pages.flatMap((p) => p.threads) ?? [])), [search, found.data, list.data]);
   const loading = search ? found.isLoading : list.isLoading;
   const error = (search ? found.error : list.error) as Error | null;
+  const more = !search && !!list.hasNextPage;
 
-  // Ids that dropped out of the list (moved elsewhere, refreshed away) don't count.
-  const picked = useMemo(() => threads.filter((x) => selected.includes(x.id)), [threads, selected]);
+  // The quick filters work on the conversations already on the phone.
+  const on = useMemo(() => filters.filter((f) => filtersFor(listView).includes(f)), [filters, listView]);
+  const shown = useMemo(() => filterThreads(threads, on), [threads, on]);
+  const items = useMemo(() => listItems(shown, groupsByDay(listView)), [shown, listView]);
+
+  // Ids that dropped out of the list (moved elsewhere, refreshed away, filtered out) don't count.
+  const picked = useMemo(() => shown.filter((x) => selected.includes(x.id)), [shown, selected]);
   const pickedIds = useMemo(() => new Set(picked.map((x) => x.id)), [picked]);
   const selecting = picked.length > 0;
   const actions = useThreadActions(listKey);
@@ -104,8 +186,6 @@ export default function Inbox() {
     },
     [actions],
   );
-  // Search results are spread over every folder but spam and trash, like All mail.
-  const listView: MailView = search ? 'allmail' : view;
   const swipe = useCallback(
     (thread: ThreadSummary, action: MoveAction) => {
       void actions.move([thread], action);
@@ -120,6 +200,53 @@ export default function Inbox() {
     else void actions.change(picked, action);
   };
 
+  // A new list starts at its top, with the compose button at full size.
+  const toTop = () => {
+    scrollY.set(0);
+    goingDown.set(0);
+  };
+  const closeDrawer = useCallback(() => setDrawer(false), []);
+  const openDrawer = () => {
+    haptics.select();
+    setDrawer(true);
+  };
+  const clearSearch = () => {
+    setQuery('');
+    setSearch('');
+    setSelected([]);
+    toTop();
+  };
+  const pickView = (next: MailView) => {
+    setView(next);
+    clearSearch();
+  };
+  const pickMailbox = (id: number | 'all') => {
+    setBox({ account, id });
+    setSelected([]);
+    toTop();
+  };
+  const pickAccount = (id: string) => {
+    if (id === account) return;
+    setView('inbox');
+    setFilters([]);
+    clearSearch();
+    void switchTo(id);
+  };
+  const toggle = (filter: QuickFilter) => {
+    haptics.select();
+    setFilters((f) => toggleFilter(f, filter));
+    setSelected([]);
+  };
+  const refetch = () => (search ? found.refetch() : list.refetch());
+  const pull = async () => {
+    setRefreshing(true);
+    try {
+      await refetch();
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
   // Android's back button leaves selection first.
   useEffect(() => {
     if (!selecting) return;
@@ -131,150 +258,142 @@ export default function Inbox() {
   }, [selecting]);
 
   const renderItem = useCallback(
-    ({ item }: { item: ThreadSummary }) => (
-      <ThreadRow thread={item} view={listView} selected={pickedIds.has(item.id)} selecting={selecting} onPress={open} onSelect={select} onStar={star} onSwipe={swipe} />
-    ),
+    ({ item }: { item: ListItem }) =>
+      item.kind === 'heading' ? (
+        <DayHeading title={item.title} />
+      ) : (
+        <ThreadRow
+          thread={item.thread}
+          view={listView}
+          time={item.time}
+          divider={item.divider}
+          selected={pickedIds.has(item.thread.id)}
+          selecting={selecting}
+          onPress={open}
+          onSelect={select}
+          onStar={star}
+          onSwipe={swipe}
+        />
+      ),
     [listView, pickedIds, selecting, open, select, star, swipe],
   );
 
   if (!ready) {
     return (
-      <Centered>
-        <ActivityIndicator color={t.primary} />
-      </Centered>
+      <View style={{ flex: 1, backgroundColor: t.surface, paddingTop: insets.top + APP_BAR_HEIGHT }}>
+        <ListSkeleton />
+      </View>
     );
   }
   if (!api) return <Redirect href="/welcome" />;
   if (disconnected) return <Disconnected />;
 
   const bulkMove = moveAction(listView);
-  return (
-    <View style={{ flex: 1, backgroundColor: t.bg }}>
-      <Stack.Screen
-        options={{
-          title: selecting ? `${picked.length} selected` : search ? 'Search' : (VIEW_LABELS.find(([v]) => v === view)?.[1] ?? 'Mail'),
-          headerLeft: selecting
-            ? () => (
-                <Pressable accessibilityRole="button" accessibilityLabel="Cancel selection" onPress={() => setSelected([])} hitSlop={10}>
-                  <Text style={[styles.headerButton, { color: t.primary }]}>Cancel</Text>
-                </Pressable>
-              )
-            : undefined,
-          headerRight: selecting
-            ? () => null
-            : () => (
-                <Pressable accessibilityRole="button" accessibilityLabel="Accounts" onPress={() => router.push('/accounts')} hitSlop={10}>
-                  <View style={[styles.avatar, { backgroundColor: t.primary }]}>
-                    <Text style={styles.avatarText}>{(active?.name || active?.email || '?').slice(0, 1).toUpperCase()}</Text>
-                  </View>
-                </Pressable>
-              ),
-        }}
-      />
-      <View style={[styles.searchRow, { backgroundColor: t.surface, borderColor: t.border }]}>
-        <TextInput
-          accessibilityLabel="Search mail"
-          placeholder="Search mail"
-          placeholderTextColor={t.faint}
-          value={query}
-          onChangeText={(v) => {
-            setQuery(v);
-            if (!v) {
-              setSearch('');
-              setSelected([]);
-            }
-          }}
-          onSubmitEditing={() => {
-            setSearch(query.trim());
-            setSelected([]);
-          }}
-          returnKeyType="search"
-          style={[styles.search, { color: t.text, backgroundColor: t.surface2 }]}
-        />
+  const problem = error ? (error instanceof ApiError ? error.message : "Can't reach the server. Check your connection and try again.") : '';
+  const caption = listCaption({ mailbox: mailboxLabel(mailbox, boxes.data), unread: unreadLabel(threads, more), search });
+
+  const header = (
+    <View>
+      <View style={styles.title}>
+        <Txt variant="display" accessibilityRole="header" numberOfLines={1}>
+          {search ? 'Search' : VIEW_TITLES[view]}
+        </Txt>
+        <Txt variant="caption" color={t.muted} numberOfLines={1}>
+          {caption}
+        </Txt>
       </View>
-      {!search && (
-        <View>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
-            {VIEW_LABELS.map(([v, label]) => (
-              <Chip
-                key={v}
-                label={label}
-                active={view === v}
-                onPress={() => {
-                  setView(v);
-                  setSelected([]);
-                }}
-              />
-            ))}
-          </ScrollView>
-          {(boxes.data?.length ?? 0) > 1 && (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[styles.chips, { paddingTop: 0 }]}>
-              <Chip
-                label="All inboxes"
-                active={mailbox === 'all'}
-                onPress={() => {
-                  setMailbox('all');
-                  setSelected([]);
-                }}
-              />
-              {boxes.data!.map((b) => (
-                <Chip
-                  key={b.id}
-                  label={b.address}
-                  active={mailbox === b.id}
-                  onPress={() => {
-                    setMailbox(b.id);
-                    setSelected([]);
-                  }}
-                />
-              ))}
-            </ScrollView>
-          )}
-        </View>
-      )}
-      {error ? (
-        <View style={{ padding: 16 }}>
-          <ErrorText>{error instanceof ApiError ? error.message : String(error)}</ErrorText>
-        </View>
+      {threads.length > 0 ? (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.filters}>
+          {filtersFor(listView).map((f) => (
+            <Chip key={f} label={FILTERS[f].label} icon={FILTERS[f].icon} active={on.includes(f)} onPress={() => toggle(f)} />
+          ))}
+        </ScrollView>
       ) : null}
-      <Animated.FlatList
-        data={threads}
-        extraData={selected}
-        keyExtractor={(x) => String(x.id)}
-        renderItem={renderItem}
-        itemLayoutAnimation={ROW_MOVE}
-        ItemSeparatorComponent={Separator}
-        refreshControl={<RefreshControl refreshing={search ? found.isRefetching : list.isRefetching && !list.isFetchingNextPage} onRefresh={() => void (search ? found.refetch() : list.refetch())} tintColor={t.primary} />}
-        onEndReached={() => !search && list.hasNextPage && !list.isFetchingNextPage && list.fetchNextPage()}
-        onEndReachedThreshold={0.5}
-        ListEmptyComponent={
-          loading ? (
-            <ActivityIndicator style={{ marginTop: 40 }} color={t.primary} />
-          ) : error ? undefined : (
-            <Text style={[styles.empty, { color: t.muted }]}>{search ? 'Nothing found.' : 'Nothing here.'}</Text>
-          )
-        }
-        ListFooterComponent={list.isFetchingNextPage ? <ActivityIndicator style={{ margin: 16 }} color={t.primary} /> : undefined}
-        contentContainerStyle={{ paddingBottom: 96 + insets.bottom }}
-      />
-      {selecting ? (
-        <View style={[styles.bar, { backgroundColor: t.surface, borderColor: t.border, paddingBottom: 10 + insets.bottom }]}>
-          <BarButton label={bulkMove === 'inbox' ? 'To inbox' : 'Archive'} onPress={() => bulk(bulkMove)} />
-          {canTrash(listView) && <BarButton label="Delete" danger onPress={() => bulk('trash')} />}
-          {picked.some((x) => x.unreadCount > 0) ? <BarButton label="Mark read" onPress={() => bulk('read')} /> : <BarButton label="Mark unread" onPress={() => bulk('unread')} />}
-          {picked.every((x) => x.starred) ? <BarButton label="Unstar" onPress={() => bulk('unstar')} /> : <BarButton label="Star" onPress={() => bulk('star')} />}
-        </View>
-      ) : (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Write a message"
-          onPress={() => router.push('/compose')}
-          style={({ pressed }) => [styles.fab, { backgroundColor: t.primary, bottom: 24 + insets.bottom, opacity: pressed ? 0.85 : 1 }]}
-        >
-          <Text style={styles.fabText}>Write</Text>
-        </Pressable>
-      )}
+      {/* Mail from the last visit is still shown: the problem goes above it rather than instead. */}
+      {error && threads.length > 0 ? <Notice message={problem} onRetry={() => void refetch()} /> : null}
     </View>
+  );
+
+  const empty = loading ? (
+    <ListSkeleton />
+  ) : threads.length > 0 ? (
+    <EmptyState icon={ListFilter} title={filteredEmptyTitle(on)} action={<Button title="Clear filters" kind="secondary" size="md" onPress={() => setFilters([])} />} />
+  ) : error ? (
+    <ErrorState message={problem} onRetry={() => void refetch()} />
+  ) : search ? (
+    <EmptyState icon={SearchX} title={noResultsTitle(search)} text="Check the spelling, or try fewer words." />
+  ) : (
+    <EmptyState icon={EMPTY_ICONS[view]} tone={view === 'inbox' ? 'primary' : 'neutral'} {...emptyMessage(view)} />
+  );
+
+  const footer = list.isFetchingNextPage ? (
+    <ActivityIndicator style={styles.footer} color={t.primary} />
+  ) : on.length > 0 && more ? (
+    // A filter can leave too few rows to scroll to the end of, which is what loads older mail.
+    <View style={styles.footer}>
+      <Button title="Load more" kind="ghost" size="md" onPress={() => void list.fetchNextPage()} />
+    </View>
+  ) : undefined;
+
+  return (
+    // The compose button and the bars are there from the start; they only fade when they swap.
+    <LayoutAnimationConfig skipEntering>
+      <View style={{ flex: 1, backgroundColor: t.surface }}>
+        {selecting ? (
+          <AppBar border title={`${picked.length} selected`} left={<IconButton icon={X} label="Cancel selection" onPress={() => setSelected([])} />} />
+        ) : (
+          <TopBar
+            account={active}
+            query={query}
+            scrollY={scrollY}
+            onMenu={openDrawer}
+            onQuery={(v) => {
+              setQuery(v);
+              if (!v) clearSearch();
+            }}
+            onSubmit={() => {
+              setSearch(query.trim());
+              setSelected([]);
+              toTop();
+            }}
+            onClear={clearSearch}
+          />
+        )}
+        <Animated.FlatList
+          // Another list starts at its top.
+          key={listKey.join('|')}
+          data={items}
+          extraData={selected}
+          keyExtractor={(x) => x.key}
+          renderItem={renderItem}
+          itemLayoutAnimation={ROW_MOVE}
+          onScroll={onScroll}
+          scrollEventThrottle={16}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void pull()} tintColor={t.primary} colors={[t.primary]} progressBackgroundColor={t.surface} />}
+          onEndReached={() => more && !list.isFetchingNextPage && list.fetchNextPage()}
+          onEndReachedThreshold={0.5}
+          ListHeaderComponent={header}
+          ListEmptyComponent={empty}
+          ListFooterComponent={footer}
+          contentContainerStyle={{ paddingBottom: 96 + insets.bottom }}
+        />
+        {selecting ? (
+          <Animated.View entering={BAR_IN} exiting={BAR_OUT} style={[styles.bar, { backgroundColor: t.surface, borderTopColor: t.border, paddingBottom: insets.bottom }]}>
+            <BarAction icon={bulkMove === 'inbox' ? Inbox : Archive} label={bulkMove === 'inbox' ? 'To inbox' : 'Archive'} onPress={() => bulk(bulkMove)} />
+            {canTrash(listView) ? <BarAction icon={Trash2} label="Delete" danger onPress={() => bulk('trash')} /> : null}
+            {picked.some((x) => x.unreadCount > 0) ? <BarAction icon={MailOpen} label="Mark read" onPress={() => bulk('read')} /> : <BarAction icon={Mail} label="Mark unread" onPress={() => bulk('unread')} />}
+            {picked.every((x) => x.starred) ? <BarAction icon={StarOff} label="Unstar" onPress={() => bulk('unstar')} /> : <BarAction icon={Star} label="Star" onPress={() => bulk('star')} />}
+          </Animated.View>
+        ) : (
+          <Animated.View entering={FAB_IN} exiting={FAB_OUT} style={[styles.compose, { bottom: space.xl + insets.bottom }]}>
+            <ComposeButton small={goingDown} />
+          </Animated.View>
+        )}
+        <MailDrawer open={drawer} onClose={closeDrawer} view={view} mailbox={mailbox} mailboxes={boxes.data} onView={pickView} onMailbox={pickMailbox} onAccount={pickAccount} />
+      </View>
+    </LayoutAnimationConfig>
   );
 }
 
@@ -356,30 +475,142 @@ function useThreadActions(listKey: readonly unknown[]) {
   }, [api, account, qc, toast, listKey]);
 }
 
-function Separator() {
+// The bar at the top: the account's avatar, which opens the drawer, and the search field. A line
+// appears under it once mail scrolls beneath.
+function TopBar({
+  account,
+  query,
+  scrollY,
+  onMenu,
+  onQuery,
+  onSubmit,
+  onClear,
+}: {
+  account: Account | null;
+  query: string;
+  scrollY: SharedValue<number>;
+  onMenu: () => void;
+  onQuery: (value: string) => void;
+  onSubmit: () => void;
+  onClear: () => void;
+}) {
   const t = useTheme();
-  return <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: t.border, marginLeft: ROW_TEXT_INSET }} />;
+  const insets = useSafeAreaInsets();
+  const line = useAnimatedStyle(() => ({ opacity: interpolate(scrollY.get(), [0, 16], [0, 1], Extrapolation.CLAMP) }));
+  return (
+    <View style={{ paddingTop: insets.top, backgroundColor: t.surface }}>
+      <View style={styles.top}>
+        <Tap accessibilityRole="button" accessibilityLabel="Open menu" accessibilityHint="Accounts, mailboxes and views" onPress={onMenu} scale={0.92} style={styles.menu}>
+          <Avatar person={account} size={36} />
+        </Tap>
+        <View style={[styles.search, { backgroundColor: t.surface2 }]}>
+          <Icon icon={Search} size={18} color={t.muted} />
+          <TextInput
+            accessibilityLabel="Search mail"
+            placeholder="Search mail"
+            placeholderTextColor={t.faint}
+            selectionColor={t.primary}
+            value={query}
+            onChangeText={onQuery}
+            onSubmitEditing={onSubmit}
+            returnKeyType="search"
+            autoCapitalize="none"
+            autoCorrect={false}
+            style={[styles.input, { color: t.text }]}
+          />
+          {query ? <IconButton icon={X} label="Clear search" size={18} color={t.muted} onPress={onClear} /> : <View style={styles.searchEnd} />}
+        </View>
+      </View>
+      <Animated.View style={[styles.topLine, { backgroundColor: t.border }, line]} />
+    </View>
+  );
 }
 
-function BarButton({ label, onPress, danger }: { label: string; onPress: () => void; danger?: boolean }) {
+function DayHeading({ title }: { title: string }) {
   const t = useTheme();
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} style={({ pressed }) => [styles.barButton, { opacity: pressed ? 0.6 : 1 }]}>
-      <Text style={{ color: danger ? t.danger : t.primary, fontSize: 14, fontWeight: '600' }}>{label}</Text>
-    </Pressable>
+    <Txt variant="overline" color={t.faint} accessibilityRole="header" style={styles.heading}>
+      {title}
+    </Txt>
+  );
+}
+
+// A problem said above mail that's still shown, with a way to try again.
+function Notice({ message, onRetry }: { message: string; onRetry: () => void }) {
+  const t = useTheme();
+  return (
+    <View accessibilityRole="alert" style={[styles.notice, { backgroundColor: t.dangerSoft }]}>
+      <Icon icon={CircleAlert} size={18} color={t.danger} />
+      <Txt variant="callout" numberOfLines={3} style={styles.fill}>
+        {message}
+      </Txt>
+      <Button title="Try again" kind="ghost" size="sm" onPress={onRetry} />
+    </View>
+  );
+}
+
+// One action on the selected conversations: an icon over a word.
+function BarAction({ icon, label, onPress, danger }: { icon: LucideIcon; label: string; onPress: () => void; danger?: boolean }) {
+  const t = useTheme();
+  return (
+    <Tap accessibilityRole="button" accessibilityLabel={label} onPress={onPress} scale={0.94} style={styles.barAction}>
+      <Icon icon={icon} size={22} color={danger ? t.danger : t.text} />
+      <Txt variant="caption" weight="medium" color={danger ? t.danger : t.muted} numberOfLines={1}>
+        {label}
+      </Txt>
+    </Tap>
+  );
+}
+
+// The floating button to write a message. It sinks under the finger, and while the list scrolls
+// down it shrinks to its icon to stay out of the way of the mail.
+function ComposeButton({ small }: { small: SharedValue<number> }) {
+  const t = useTheme();
+  // Measured, since the word's width depends on the phone's text size. A guess until then.
+  const wordWidth = useSharedValue(70);
+  const shrink = useDerivedValue(() => withTiming(small.get(), { duration: motion.base, easing: EASE_OUT, reduceMotion: ReduceMotion.System }));
+  // Width is safe to animate here: the button floats, so nothing else is laid out again.
+  const pill = useAnimatedStyle(() => ({ width: FAB + (1 - shrink.get()) * (space.sm + wordWidth.get() + space.xl - FAB_PAD) }));
+  const word = useAnimatedStyle(() => ({ opacity: 1 - shrink.get() }));
+  return (
+    <Tap accessibilityRole="button" accessibilityLabel="Compose" haptic onPress={() => router.push('/compose')}>
+      <Animated.View style={[styles.fab, { backgroundColor: t.primary }, shadow(2), pill]}>
+        {/* Clipped by a view inside: clipping the button itself would cut off its shadow. */}
+        <View style={styles.fabClip}>
+          <Icon icon={PenLine} size={FAB_ICON} color={t.primaryText} strokeWidth={2} />
+          {/* Wide enough for the word at any size of the button, so it's never squeezed. */}
+          <View style={styles.fabWord}>
+            <Animated.View style={word} onLayout={(e) => wordWidth.set(e.nativeEvent.layout.width)}>
+              <Txt variant="body" weight="semibold" color={t.primaryText} numberOfLines={1}>
+                Compose
+              </Txt>
+            </Animated.View>
+          </View>
+        </View>
+      </Animated.View>
+    </Tap>
   );
 }
 
 const styles = StyleSheet.create({
-  avatar: { width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
-  avatarText: { color: '#fff', fontWeight: '700' },
-  headerButton: { fontSize: 16, fontWeight: '600' },
-  searchRow: { paddingHorizontal: 12, paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth },
-  search: { height: 40, borderRadius: 10, paddingHorizontal: 12, fontSize: 15 },
-  chips: { gap: 8, paddingHorizontal: 12, paddingVertical: 10 },
-  empty: { textAlign: 'center', marginTop: 48, fontSize: 15 },
-  fab: { position: 'absolute', right: 20, height: 52, paddingHorizontal: 22, borderRadius: 26, alignItems: 'center', justifyContent: 'center', elevation: 4, shadowColor: '#000', shadowOpacity: 0.2, shadowRadius: 8, shadowOffset: { width: 0, height: 3 } },
-  fabText: { color: '#fff', fontSize: 16, fontWeight: '600' },
-  bar: { position: 'absolute', left: 0, right: 0, bottom: 0, flexDirection: 'row', justifyContent: 'space-around', paddingTop: 10, borderTopWidth: StyleSheet.hairlineWidth },
-  barButton: { minHeight: 44, paddingHorizontal: 10, alignItems: 'center', justifyContent: 'center' },
+  fill: { flex: 1 },
+  // The avatar's touch target is wider than the avatar, so the bar's own padding is smaller there.
+  top: { height: APP_BAR_HEIGHT, flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingLeft: space.md, paddingRight: space.lg },
+  menu: { width: HIT, height: HIT, alignItems: 'center', justifyContent: 'center' },
+  search: { flex: 1, height: HIT, flexDirection: 'row', alignItems: 'center', borderRadius: radius.pill, paddingLeft: space.md + 2 },
+  // 16 keeps a phone's browser from zooming in on the field.
+  input: { flex: 1, height: HIT, marginLeft: space.sm, paddingVertical: 0, fontFamily: font.regular, fontSize: 16, outlineWidth: 0 },
+  searchEnd: { width: space.md + 2 },
+  topLine: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 1 },
+  title: { paddingHorizontal: space.lg, paddingTop: space.sm, gap: 2 },
+  filters: { gap: space.sm, paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: space.xs },
+  heading: { paddingHorizontal: space.lg, paddingTop: space.lg, paddingBottom: space.sm },
+  notice: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginHorizontal: space.lg, marginTop: space.md, paddingLeft: space.md, paddingRight: space.xs, paddingVertical: space.sm, borderRadius: radius.md },
+  footer: { margin: space.lg, alignItems: 'center' },
+  bar: { position: 'absolute', left: 0, right: 0, bottom: 0, flexDirection: 'row', paddingHorizontal: space.sm, borderTopWidth: 1 },
+  barAction: { flex: 1, minHeight: 60, alignItems: 'center', justifyContent: 'center', gap: 3 },
+  compose: { position: 'absolute', right: space.lg },
+  fab: { height: FAB, borderRadius: FAB / 2 },
+  fabClip: { flex: 1, flexDirection: 'row', alignItems: 'center', paddingLeft: FAB_PAD, borderRadius: FAB / 2, overflow: 'hidden' },
+  fabWord: { position: 'absolute', left: FAB_PAD + FAB_ICON + space.sm, top: 0, bottom: 0, width: 320, flexDirection: 'row', alignItems: 'center' },
 });
