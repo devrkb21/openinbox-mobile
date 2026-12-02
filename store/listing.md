@@ -85,7 +85,7 @@ The screenshots show sample mail only (`example.com`), no real addresses. Play n
 | App category | Communication |
 | Tags | Email, Productivity |
 | Contact website | https://github.com/devrkb21/openinbox-mobile |
-| Contact email | _the publisher's support address (required)_ |
+| Contact email | developers@coderzonebd.com |
 | Privacy policy | https://github.com/devrkb21/openinbox-mobile/blob/main/PRIVACY.md |
 | Ads | No ads |
 | Price | Free |
