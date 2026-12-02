@@ -1,5 +1,5 @@
 // Settings: how the app looks, images in mail, the mail kept on this phone, and about the app.
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import Constants from 'expo-constants';
@@ -9,7 +9,9 @@ import { useAccounts } from '@/accounts/AccountProvider';
 import { useMe } from '@/accounts/useMe';
 import { useToast } from '@/components/Toast';
 import { Chip } from '@/components/ui';
-import { confirm } from '@/lib/confirm';
+import { syncPushToken } from '@/accounts/push-sync';
+import { confirm, inform } from '@/lib/confirm';
+import { getPushToken, pushSupported } from '@/lib/push';
 import { haptics } from '@/lib/haptics';
 import { useSettings, type Settings } from '@/lib/settings';
 import { useTheme } from '@/lib/theme';
@@ -23,10 +25,36 @@ export default function SettingsScreen() {
   const { settings, update } = useSettings();
   const { accounts, active } = useAccounts();
   const { canAdmin, isAdminRole } = useMe();
+  const [pushBusy, setPushBusy] = useState(false);
 
   const choose = <K extends keyof Settings>(key: K, value: Settings[K]) => {
     haptics.select();
     update({ [key]: value } as Partial<Settings>);
+  };
+
+  // On: ask the phone for permission and a token first, so a refusal shows here and the switch
+  // stays off. Off: take the token back from every server.
+  const setNotifications = async (on: boolean) => {
+    haptics.select();
+    setPushBusy(true);
+    try {
+      if (!on) {
+        update({ notifications: false });
+        await syncPushToken(accounts, null);
+        return;
+      }
+      const r = await syncPushToken(accounts, await getPushToken());
+      update({ notifications: true });
+      if (r.unsupported.length) {
+        inform('Notifications are on', `Not for ${r.unsupported.map((a) => a.email).join(', ')}: that account was connected with an API key, or its OpenInbox is too old. Connect it by scanning a code to get alerts.`);
+      } else if (r.failed.length) {
+        toast.show(`Couldn't reach ${r.failed.map((a) => a.server.replace(/^https?:\/\//, '')).join(', ')}. It's tried again when the app opens.`);
+      }
+    } catch (e) {
+      inform("Notifications can't be turned on", e instanceof Error ? e.message : String(e));
+    } finally {
+      setPushBusy(false);
+    }
   };
 
   const clearCache = async () => {
@@ -45,6 +73,22 @@ export default function SettingsScreen() {
             <Chip label="System" active={settings.theme === 'system'} onPress={() => choose('theme', 'system')} />
             <Chip label="Light" active={settings.theme === 'light'} onPress={() => choose('theme', 'light')} />
             <Chip label="Dark" active={settings.theme === 'dark'} onPress={() => choose('theme', 'dark')} />
+          </View>
+        </Row>
+      </Section>
+
+      <Section
+        title="Notifications"
+        note={
+          pushSupported()
+            ? 'An alert says only that mail arrived and for which address, never who sent it or what it says. Your server sends it through Expo and Google or Apple.'
+            : "Notifications aren't available in this build of the app (a browser, a simulator or Expo Go)."
+        }
+      >
+        <Row label="New mail">
+          <View style={styles.chips}>
+            <Chip label="Off" active={!settings.notifications} onPress={() => !pushBusy && settings.notifications && void setNotifications(false)} />
+            <Chip label={pushBusy ? 'Turning on…' : 'On'} active={settings.notifications} onPress={() => !pushBusy && !settings.notifications && void setNotifications(true)} />
           </View>
         </Row>
       </Section>

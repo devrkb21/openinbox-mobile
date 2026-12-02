@@ -63,6 +63,14 @@
             "backgroundColor": "#0b0b0d"
           }
         }
+      ],
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/notification-icon.png",
+          "color": "#4f46e5",
+          "defaultChannel": "mail"
+        }
       ]
     ],
     "experiments": {

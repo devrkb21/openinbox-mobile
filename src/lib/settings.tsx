@@ -7,9 +7,11 @@ export interface Settings {
   theme: 'system' | 'light' | 'dark';
   // Remote images can tell the sender when mail is opened: 'ask' shows a button for each message.
   images: 'ask' | 'always';
+  // New-mail alerts on this phone.
+  notifications: boolean;
 }
 
-export const DEFAULT_SETTINGS: Settings = { theme: 'system', images: 'ask' };
+export const DEFAULT_SETTINGS: Settings = { theme: 'system', images: 'ask', notifications: false };
 const KEY = 'openinbox.settings';
 
 interface SettingsState {

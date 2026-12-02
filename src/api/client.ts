@@ -110,6 +110,12 @@ export class InboxApi {
     return this.request<T>(method, `/admin${path}`, body);
   }
 
+  // Registers this phone for new-mail alerts, or stops them with null. 409 for an API key made by
+  // hand; 404 on a server without alerts for phones.
+  setPushToken(token: string | null) {
+    return this.request<{ ok: true; enabled: boolean }>('POST', '/device/push', { token });
+  }
+
   // Deletes this phone's own key on the server, so it leaves Settings → Devices. 409 for an API
   // key made by hand, which stays the user's to delete.
   disconnectDevice() {

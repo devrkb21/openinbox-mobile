@@ -10,6 +10,7 @@ import { createAsyncStoragePersister } from '@tanstack/query-async-storage-persi
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ApiError } from '@/api/client';
 import { AccountProvider } from '@/accounts/AccountProvider';
+import { PushSync } from '@/components/PushSync';
 import { ToastProvider } from '@/components/Toast';
 import { SettingsProvider } from '@/lib/settings';
 import { useTheme } from '@/lib/theme';
@@ -57,6 +58,7 @@ export default function RootLayout() {
           >
             <AccountProvider>
               <ToastProvider>
+                <PushSync />
                 <AppStack />
               </ToastProvider>
             </AccountProvider>
