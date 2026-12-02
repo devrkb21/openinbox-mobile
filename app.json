@@ -76,6 +76,17 @@
     "experiments": {
       "typedRoutes": true
     },
-    "description": "Read and send the mail of your own OpenInbox server: connect by scanning a code, no password in the app."
+    "description": "Read and send the mail of your own OpenInbox server: connect by scanning a code, no password in the app.",
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "ab7ef2dc-5969-4671-8de1-b8fc95637e5f"
+      }
+    },
+    "owner": "devrkb21"
   }
 }
