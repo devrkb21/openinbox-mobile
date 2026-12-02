@@ -136,8 +136,8 @@ What to paste into Play Console → App content → App access → Add instructi
 > Any other information:
 > This app is the mobile client for a self-hosted OpenInbox mail server. To connect it:
 > 1. On a computer, open <server address> and sign in with the username and password above.
-> 2. Open Settings (top right menu) → Devices → Connect a phone. A 6-character code appears.
-> 3. In the app, tap "Enter code manually", enter the server address and the code, and tap Allow on the computer.
+> 2. Open Settings (top right menu) → Devices → Connect a phone. A QR code and a short code (like ABCD-EFGH) appear.
+> 3. In the app, tap "Enter code manually", enter the server address and the short code, tap Connect, then click Allow on the computer.
 > The inbox then opens in the app. You can read, reply and send mail from this account.
 
 **Organization accounts** can publish to Production straight away; the 12-testers-for-14-days rule applies only to personal accounts.
