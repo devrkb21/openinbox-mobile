@@ -1,26 +1,25 @@
 // Inboxes: every address that receives mail, personal or shared, with who reads it and its
 // aliases, filtered by address or type. Mirrors the web app's Admin → Inboxes page (GET /mailboxes).
 import { useCallback, useMemo, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { router, Stack, type Href } from 'expo-router';
+import { FlatList, RefreshControl, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { router, type Href } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
+import { ChevronRight, CircleAlert, Inbox, Plus, Search, SearchX, Users } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { listDomains, listMailboxes, peopleKeys, type AdminMailbox } from '@/api/admin-people';
 import { useAccounts } from '@/accounts/AccountProvider';
 import { AdminGate } from '@/components/AdminGate';
-import { Badge } from '@/components/Rows';
-import { Button, Centered, Chip, ErrorText } from '@/components/ui';
-import { errorText, filterMailboxes, mailboxCounts, mailboxSummary, type KindFilter } from '@/lib/admin-people';
+import { errorText, filterMailboxes, mailboxCounts, mailboxSummary, plural, type KindFilter } from '@/lib/admin-people';
 import { useTheme } from '@/lib/theme';
+import { AppBar, Badge, Button, Chip, EmptyState, ErrorState, font, Icon, IconButton, ListSkeleton, radius, space, Tap, Txt, type } from '@/ui';
+
+const TILE = 40;
 
 export default function InboxesScreen() {
   return (
-    <>
-      <Stack.Screen options={{ title: 'Inboxes' }} />
-      <AdminGate>
-        <Inboxes />
-      </AdminGate>
-    </>
+    <AdminGate>
+      <Inboxes />
+    </AdminGate>
   );
 }
 
@@ -38,137 +37,158 @@ function Inboxes() {
   // New inboxes go on a connected domain; until there is one there's nothing to create.
   const noDomains = domains.isSuccess && !domains.data.length;
 
-  const renderItem = useCallback(({ item }: { item: AdminMailbox }) => <InboxRow mailbox={item} />, []);
+  const last = shown.length - 1;
+  const renderItem = useCallback(({ item, index }: { item: AdminMailbox; index: number }) => <InboxRow mailbox={item} first={index === 0} last={index === last} />, [last]);
+
+  const add = () => router.push('/admin/inboxes/new' as Href);
 
   if (mailboxes.isLoading) {
     return (
-      <Centered>
-        <ActivityIndicator color={t.primary} />
-      </Centered>
+      <View style={{ flex: 1, backgroundColor: t.bg }}>
+        <AppBar title="Inboxes" border />
+        <View style={styles.page}>
+          <View style={[styles.cardFirst, styles.cardLast, { backgroundColor: t.surface, overflow: 'hidden' }]}>
+            <ListSkeleton rows={6} />
+          </View>
+        </View>
+      </View>
     );
   }
   if (mailboxes.error && !mailboxes.data) {
     return (
-      <Centered>
-        <ErrorText>{errorText(mailboxes.error)}</ErrorText>
-        <Button title="Try again" kind="secondary" onPress={() => void mailboxes.refetch()} />
-      </Centered>
+      <View style={{ flex: 1, backgroundColor: t.bg }}>
+        <AppBar title="Inboxes" border />
+        <View style={styles.center}>
+          <ErrorState message={errorText(mailboxes.error)} onRetry={() => void mailboxes.refetch()} />
+        </View>
+      </View>
     );
   }
 
   return (
     <View style={{ flex: 1, backgroundColor: t.bg }}>
-      <Stack.Screen
-        options={{
-          headerRight: noDomains
-            ? () => null
-            : () => (
-                <Pressable accessibilityRole="button" accessibilityLabel="New inbox" onPress={() => router.push('/admin/inboxes/new' as Href)} hitSlop={10}>
-                  <Text style={[styles.headerButton, { color: t.primary }]}>New</Text>
-                </Pressable>
-              ),
-        }}
+      {/* The filter band under the bar carries the hairline when it's there. */}
+      <AppBar
+        title="Inboxes"
+        subtitle={list.length ? plural(list.length, 'inbox', 'inboxes') : undefined}
+        border={!list.length}
+        right={noDomains ? undefined : <IconButton icon={Plus} label="New inbox" onPress={add} />}
       />
       {list.length > 0 && (
-        <View style={[styles.top, { backgroundColor: t.surface, borderColor: t.border }]}>
-          <TextInput
-            accessibilityLabel="Filter inboxes"
-            placeholder="Filter inboxes"
-            placeholderTextColor={t.faint}
-            value={query}
-            onChangeText={setQuery}
-            autoCapitalize="none"
-            autoCorrect={false}
-            clearButtonMode="while-editing"
-            style={[styles.search, { color: t.text, backgroundColor: t.surface2 }]}
-          />
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
-            <Chip label={`All ${counts.all}`} active={kind === 'all'} onPress={() => setKind('all')} />
-            <Chip label={`Personal ${counts.personal}`} active={kind === 'personal'} onPress={() => setKind('personal')} />
-            <Chip label={`Shared ${counts.shared}`} active={kind === 'shared'} onPress={() => setKind('shared')} />
+        <View style={{ backgroundColor: t.surface, borderBottomWidth: 1, borderBottomColor: t.border }}>
+          <View style={[styles.search, { backgroundColor: t.surface2 }]}>
+            <Icon icon={Search} size={18} color={t.faint} />
+            <TextInput
+              accessibilityLabel="Filter inboxes"
+              placeholder="Filter inboxes"
+              placeholderTextColor={t.faint}
+              selectionColor={t.primary}
+              value={query}
+              onChangeText={setQuery}
+              autoCapitalize="none"
+              autoCorrect={false}
+              clearButtonMode="while-editing"
+              style={[styles.searchInput, { color: t.text }]}
+            />
+          </View>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.chips}>
+            <Chip label="All" count={counts.all} active={kind === 'all'} onPress={() => setKind('all')} />
+            <Chip label="Personal" count={counts.personal} active={kind === 'personal'} onPress={() => setKind('personal')} />
+            <Chip label="Shared" count={counts.shared} active={kind === 'shared'} onPress={() => setKind('shared')} />
           </ScrollView>
         </View>
       )}
       {mailboxes.error ? (
-        <View style={{ paddingHorizontal: 16, paddingTop: 12 }}>
-          <ErrorText>{errorText(mailboxes.error)}</ErrorText>
+        <View style={[styles.notice, { backgroundColor: t.dangerSoft }]}>
+          <Icon icon={CircleAlert} size={18} color={t.danger} />
+          <Txt accessibilityRole="alert" variant="callout" color={t.danger} style={{ flex: 1 }}>
+            {errorText(mailboxes.error)}
+          </Txt>
         </View>
       ) : null}
       <FlatList
         data={shown}
         keyExtractor={(m) => String(m.id)}
         renderItem={renderItem}
-        ItemSeparatorComponent={Separator}
         keyboardShouldPersistTaps="handled"
         refreshControl={<RefreshControl refreshing={mailboxes.isRefetching} onRefresh={() => void mailboxes.refetch()} tintColor={t.primary} />}
         ListEmptyComponent={
-          <View style={styles.empty}>
-            <Text style={[styles.emptyTitle, { color: t.text }]}>{list.length ? 'No inboxes match.' : 'No inboxes yet'}</Text>
-            {!list.length && (
-              <Text style={[styles.emptyText, { color: t.muted }]}>
-                {noDomains ? 'Add a domain first, then create inboxes on it.' : 'Create a shared inbox like support@, or add a user to give them one.'}
-              </Text>
-            )}
-          </View>
+          list.length ? (
+            <EmptyState icon={SearchX} title="No inboxes match." />
+          ) : (
+            <EmptyState
+              icon={Inbox}
+              title="No inboxes yet"
+              text={noDomains ? 'Add a domain first, then create inboxes on it.' : 'Create a shared inbox like support@, or add a user to give them one.'}
+              action={noDomains ? undefined : <Button title="New inbox" icon={Plus} onPress={add} />}
+            />
+          )
         }
         ListFooterComponent={
           list.length ? (
-            <Text style={[styles.footer, { color: t.faint }]}>Every address that receives mail. Aliases deliver into an existing inbox.</Text>
+            <Txt variant="caption" color={t.faint} align="center" style={styles.footer}>
+              Every address that receives mail. Aliases deliver into an existing inbox.
+            </Txt>
           ) : undefined
         }
-        contentContainerStyle={{ paddingBottom: 24 + insets.bottom }}
+        contentContainerStyle={[styles.page, { paddingBottom: space.xxxl + insets.bottom }]}
       />
     </View>
   );
 }
 
-function InboxRow({ mailbox: m }: { mailbox: AdminMailbox }) {
+// A row of the list, drawn as part of one rounded card.
+function InboxRow({ mailbox: m, first, last }: { mailbox: AdminMailbox; first: boolean; last: boolean }) {
   const t = useTheme();
   return (
-    <Pressable
+    <View style={[{ backgroundColor: t.surface, overflow: 'hidden' }, first && styles.cardFirst, last && styles.cardLast]}>
+      {first ? null : <View style={{ height: 1, backgroundColor: t.border, marginLeft: space.lg + TILE + space.md }} />}
+      <Tap
       accessibilityRole="button"
       accessibilityLabel={`${m.address}, ${mailboxSummary(m)}${m.unread ? `, ${m.unread} unread` : ''}`}
       onPress={() => router.push(`/admin/inboxes/${m.id}` as Href)}
-      style={({ pressed }) => [styles.row, { backgroundColor: pressed ? t.surface2 : t.bg }]}
+      scale={1}
+      highlight={t.surface2}
     >
-      <View style={styles.rowText}>
-        <View style={styles.nameLine}>
-          <Text numberOfLines={1} style={[styles.address, { color: t.text }]}>
-            {m.address}
-          </Text>
-          {m.isCatchAll && <Badge label="Catch-all" />}
+      <View style={styles.row}>
+        <View style={[styles.tile, { backgroundColor: t.primarySoft }]}>
+          <Icon icon={m.kind === 'shared' ? Users : Inbox} size={20} color={t.primarySoftText} />
         </View>
-        <Text numberOfLines={1} style={[styles.detail, { color: m.displayName ? t.muted : t.faint }]}>
-          {m.displayName || 'No display name'}
-        </Text>
-        <Text numberOfLines={1} style={[styles.detail, { color: t.faint }]}>
-          {mailboxSummary(m)}
-        </Text>
+        <View style={styles.rowText}>
+          <View style={styles.nameLine}>
+            <Txt variant="body" weight="semibold" numberOfLines={1} style={{ flexShrink: 1 }}>
+              {m.address}
+            </Txt>
+            {m.isCatchAll && <Badge label="Catch-all" />}
+          </View>
+          <Txt variant="callout" color={m.displayName ? t.muted : t.faint} numberOfLines={1}>
+            {m.displayName || 'No display name'}
+          </Txt>
+          <Txt variant="caption" color={t.faint} numberOfLines={1}>
+            {mailboxSummary(m)}
+          </Txt>
+        </View>
+        {m.unread > 0 && <Badge label={m.unread.toLocaleString()} tone="primary" />}
+        <Icon icon={ChevronRight} size={18} color={t.faint} />
       </View>
-      {m.unread > 0 && <Badge label={m.unread.toLocaleString()} tone="primary" />}
-      <Text style={[styles.chevron, { color: t.faint }]}>›</Text>
-    </Pressable>
+      </Tap>
+    </View>
   );
 }
 
-function Separator() {
-  const t = useTheme();
-  return <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: t.border, marginLeft: 16 }} />;
-}
-
 const styles = StyleSheet.create({
-  top: { paddingTop: 8, borderBottomWidth: StyleSheet.hairlineWidth },
-  search: { height: 40, borderRadius: 10, paddingHorizontal: 12, fontSize: 15, marginHorizontal: 12 },
-  chips: { gap: 8, paddingHorizontal: 12, paddingVertical: 10 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, paddingVertical: 12 },
+  page: { padding: space.lg, maxWidth: 720, width: '100%', alignSelf: 'center' },
+  center: { flex: 1, justifyContent: 'center' },
+  cardFirst: { borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg },
+  cardLast: { borderBottomLeftRadius: radius.lg, borderBottomRightRadius: radius.lg },
+  search: { flexDirection: 'row', alignItems: 'center', gap: space.sm, height: 44, marginHorizontal: space.lg, marginTop: space.xs, paddingHorizontal: space.md, borderRadius: radius.md },
+  // The size comes from the type scale; a text input can't be a Txt.
+  searchInput: { flex: 1, fontFamily: font.regular, fontSize: type.body.fontSize, paddingVertical: 0 },
+  chips: { gap: space.sm, paddingHorizontal: space.lg, paddingVertical: space.md },
+  notice: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginHorizontal: space.lg, marginTop: space.lg, padding: space.md, borderRadius: radius.md },
+  row: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.lg, paddingVertical: space.md },
+  tile: { width: TILE, height: TILE, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center' },
   rowText: { flex: 1, gap: 2 },
   nameLine: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  address: { fontSize: 16, fontWeight: '600', flexShrink: 1 },
-  detail: { fontSize: 13 },
-  chevron: { fontSize: 22 },
-  headerButton: { fontSize: 16, fontWeight: '600' },
-  empty: { alignItems: 'center', paddingTop: 48, paddingHorizontal: 24, gap: 6 },
-  emptyTitle: { fontSize: 16, fontWeight: '600' },
-  emptyText: { fontSize: 14, textAlign: 'center', lineHeight: 20 },
-  footer: { fontSize: 12.5, lineHeight: 17, padding: 16, textAlign: 'center' },
+  footer: { paddingHorizontal: space.lg, paddingTop: space.lg },
 });

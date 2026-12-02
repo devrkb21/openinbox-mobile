@@ -2,9 +2,10 @@
 // Retry), the inbound log, blocked senders and suppressed recipients, under the week's numbers.
 // The web app spreads these over its Mail flow and Settings pages; here they share one screen.
 import { useState, type ReactNode } from 'react';
-import { ActivityIndicator, FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { Stack } from 'expo-router';
+import { ActivityIndicator, FlatList, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Ban, CircleCheck, Mail, MailX, RefreshCw, RotateCw, TriangleAlert, type LucideIcon } from 'lucide-react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   blockSender,
   inboundLog,
@@ -25,15 +26,15 @@ import {
 } from '@/api/admin-system';
 import { useAccounts } from '@/accounts/AccountProvider';
 import { AdminGate } from '@/components/AdminGate';
-import { Badge, Row } from '@/components/Rows';
+import { Row } from '@/components/Rows';
 import { useToast } from '@/components/Toast';
-import { Button, Chip, ErrorText, Field } from '@/components/ui';
 import { blockPatternError, capitalize, clock, errorText, failureLine, INBOUND_FILTERS, INBOUND_TONE, timeAgo } from '@/lib/admin-system';
 import { fileSize } from '@/lib/base64';
 import { confirm, inform } from '@/lib/confirm';
 import { fullDate } from '@/lib/format';
 import { haptics } from '@/lib/haptics';
 import { useTheme } from '@/lib/theme';
+import { AppBar, Badge, Button, Chip, EmptyState, ErrorState, Field, IconButton, radius, Skeleton, space, Txt } from '@/ui';
 
 type Tab = 'problems' | 'recent' | 'blocked' | 'suppressed';
 
@@ -43,17 +44,15 @@ const keyOf = (x: Item) => (x.kind === 'failure' ? `f${x.f.id}` : x.kind === 'in
 
 export default function MailFlowScreen() {
   return (
-    <>
-      <Stack.Screen options={{ title: 'Mail flow' }} />
-      <AdminGate>
-        <MailFlow />
-      </AdminGate>
-    </>
+    <AdminGate>
+      <MailFlow />
+    </AdminGate>
   );
 }
 
 function MailFlow() {
   const t = useTheme();
+  const insets = useSafeAreaInsets();
   const qc = useQueryClient();
   const toast = useToast();
   const { api, active } = useAccounts();
@@ -182,7 +181,9 @@ function MailFlow() {
           first={first}
           label={b.pattern}
           detail={`${b.address ? `For ${b.address}` : 'For every inbox'} · blocked ${timeAgo(b.created_at)}`}
-          right={<SmallButton label="Remove" busy={busy === `unblock:${b.id}`} onPress={() => void unblock(b)} />}
+          icon={Ban}
+          iconColor={t.muted}
+          right={<Button size="sm" kind="secondary" title="Remove" loading={busy === `unblock:${b.id}`} onPress={() => void unblock(b)} />}
         />
       );
     } else {
@@ -192,7 +193,9 @@ function MailFlow() {
           first={first}
           label={s.address}
           detail={`${s.reason} · ${timeAgo(s.created_at)}${s.detail ? ` · ${s.detail}` : ''}`}
-          right={<SmallButton label="Remove" busy={busy === `unsuppress:${s.address}`} onPress={() => void unsuppress(s)} />}
+          icon={MailX}
+          iconColor={t.muted}
+          right={<Button size="sm" kind="secondary" title="Remove" loading={busy === `unsuppress:${s.address}`} onPress={() => void unsuppress(s)} />}
         />
       );
     }
@@ -200,21 +203,23 @@ function MailFlow() {
   };
 
   const problems = failures.data?.length ?? 0;
-  const tabs: [Tab, string][] = [
-    ['problems', problems ? `Problems (${problems})` : 'Problems'],
-    ['recent', 'Recent mail'],
-    ['blocked', 'Blocked'],
-    ['suppressed', 'Suppressed'],
+  const tabs: [Tab, string, LucideIcon][] = [
+    ['problems', 'Problems', TriangleAlert],
+    ['recent', 'Recent mail', Mail],
+    ['blocked', 'Blocked', Ban],
+    ['suppressed', 'Suppressed', MailX],
   ];
 
   const header = (
     <View style={styles.header}>
       {overview.data?.stats ? <Stats week={overview.data.stats.week} today={overview.data.stats.today} /> : null}
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
-        {tabs.map(([v, label]) => (
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.chips}>
+        {tabs.map(([v, label, icon]) => (
           <Chip
             key={v}
             label={label}
+            icon={icon}
+            count={v === 'problems' ? problems : undefined}
             active={tab === v}
             onPress={() => {
               haptics.select();
@@ -243,14 +248,14 @@ function MailFlow() {
               setPattern(v);
               setFormError(null);
             }}
+            error={formError ?? undefined}
             autoCapitalize="none"
             autoCorrect={false}
             keyboardType="email-address"
             returnKeyType="done"
             onSubmitEditing={() => void block()}
           />
-          <ErrorText>{formError}</ErrorText>
-          <Button title="Block" loading={busy === 'block'} disabled={!pattern.trim()} onPress={() => void block()} />
+          <Button title="Block" icon={Ban} loading={busy === 'block'} disabled={!pattern.trim()} onPress={() => void block()} />
         </View>
       ) : tab === 'suppressed' ? (
         <Note>Addresses that bounced or marked your mail as spam. Sends to them are skipped, protecting your sender reputation.</Note>
@@ -258,56 +263,54 @@ function MailFlow() {
     </View>
   );
 
-  const empty =
+  const empty: { icon: LucideIcon; title: string; text?: string } =
     tab === 'problems'
-      ? { title: 'No problems', text: 'Bounces, complaints, failed sends and unreadable messages would appear here.' }
+      ? { icon: CircleCheck, title: 'No problems', text: 'Bounces, complaints, failed sends and unreadable messages would appear here.' }
       : tab === 'recent'
         ? status
-          ? { title: 'Nothing here', text: 'No recent mail with this outcome.' }
-          : { title: 'No mail yet', text: 'Deliveries, rejections and spam show up here as mail arrives.' }
+          ? { icon: Mail, title: 'Nothing here', text: 'No recent mail with this outcome.' }
+          : { icon: Mail, title: 'No mail yet', text: 'Deliveries, rejections and spam show up here as mail arrives.' }
         : tab === 'blocked'
-          ? { title: 'Nobody is blocked.', text: null }
-          : { title: 'None', text: 'Delivery webhooks add addresses here automatically.' };
+          ? { icon: Ban, title: 'Nobody is blocked.' }
+          : { icon: MailX, title: 'None', text: 'Delivery webhooks add addresses here automatically.' };
 
   return (
-    <FlatList
-      style={{ backgroundColor: t.bg }}
-      contentContainerStyle={styles.page}
-      data={items}
-      keyExtractor={keyOf}
-      renderItem={renderItem}
-      keyboardShouldPersistTaps="handled"
-      ListHeaderComponent={header}
-      ListEmptyComponent={
-        current.isLoading ? (
-          <ActivityIndicator style={{ marginTop: 32 }} color={t.primary} />
-        ) : current.error ? (
-          <View style={styles.empty}>
-            <ErrorText>{errorText(current.error, "This couldn't be loaded.")}</ErrorText>
-            <Button title="Try again" kind="secondary" onPress={() => void current.refetch()} />
-          </View>
-        ) : (
-          <View style={styles.empty}>
-            <Text style={[styles.emptyTitle, { color: t.text }]}>{empty.title}</Text>
-            {empty.text ? <Text style={[styles.emptyText, { color: t.muted }]}>{empty.text}</Text> : null}
-          </View>
-        )
-      }
-      ListFooterComponent={
-        tab === 'recent' && items.length ? (
-          inbound.isFetchingNextPage ? (
-            <ActivityIndicator style={{ margin: 16 }} color={t.primary} />
-          ) : inbound.hasNextPage ? (
-            <Button title="Load more" kind="secondary" style={{ marginTop: 16 }} onPress={() => void inbound.fetchNextPage()} />
+    <View style={{ flex: 1, backgroundColor: t.bg }}>
+      <AppBar title="Mail flow" right={<IconButton icon={RefreshCw} label="Refresh" onPress={() => void refresh()} />} />
+      <FlatList
+        contentContainerStyle={[styles.page, { paddingBottom: space.xxxl + insets.bottom }]}
+        data={items}
+        keyExtractor={keyOf}
+        renderItem={renderItem}
+        keyboardShouldPersistTaps="handled"
+        ListHeaderComponent={header}
+        ListEmptyComponent={
+          current.isLoading ? (
+            <RowsSkeleton />
+          ) : current.error ? (
+            <ErrorState message={errorText(current.error, "This couldn't be loaded.")} onRetry={() => void current.refetch()} />
           ) : (
-            <Text style={[styles.footer, { color: t.faint }]}>{items.length} recent events</Text>
+            <EmptyState icon={empty.icon} title={empty.title} text={empty.text} />
           )
-        ) : undefined
-      }
-      onEndReached={() => tab === 'recent' && inbound.hasNextPage && !inbound.isFetchingNextPage && void inbound.fetchNextPage()}
-      onEndReachedThreshold={0.5}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} tintColor={t.primary} />}
-    />
+        }
+        ListFooterComponent={
+          tab === 'recent' && items.length ? (
+            inbound.isFetchingNextPage ? (
+              <ActivityIndicator style={{ margin: space.lg }} color={t.primary} />
+            ) : inbound.hasNextPage ? (
+              <Button title="Load more" kind="secondary" style={{ marginTop: space.lg }} onPress={() => void inbound.fetchNextPage()} />
+            ) : (
+              <Txt variant="caption" color={t.faint} align="center" style={{ padding: space.lg }}>
+                {items.length} recent events
+              </Txt>
+            )
+          ) : undefined
+        }
+        onEndReached={() => tab === 'recent' && inbound.hasNextPage && !inbound.isFetchingNextPage && void inbound.fetchNextPage()}
+        onEndReachedThreshold={0.5}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} tintColor={t.primary} />}
+      />
+    </View>
   );
 }
 
@@ -321,14 +324,27 @@ function Stats({ week, today }: { week: Traffic; today: Traffic }) {
     ['Rejected', 'rejected'],
   ];
   return (
-    <View style={{ gap: 6 }}>
-      <Text style={[styles.sectionTitle, { color: t.muted }]}>Last 7 days</Text>
-      <View style={[styles.stats, { backgroundColor: t.surface, borderColor: t.border }]}>
-        {tiles.map(([label, key]) => (
-          <View key={key} style={styles.tile} accessible accessibilityLabel={`${label}: ${week[key]} in 7 days, ${today[key]} today`}>
-            <Text style={[styles.tileValue, { color: t.text }]}>{week[key].toLocaleString()}</Text>
-            <Text style={[styles.tileLabel, { color: t.muted }]}>{label}</Text>
-            <Text style={[styles.tileLabel, { color: t.faint }]}>{today[key].toLocaleString()} today</Text>
+    <View style={{ gap: space.sm }}>
+      <Txt variant="overline" color={t.faint} style={{ paddingHorizontal: space.md }}>
+        Last 7 days
+      </Txt>
+      <View style={[styles.stats, { backgroundColor: t.surface }]}>
+        {tiles.map(([label, key], i) => (
+          <View
+            key={key}
+            style={[styles.tile, i > 0 && { borderLeftWidth: 1, borderLeftColor: t.border }]}
+            accessible
+            accessibilityLabel={`${label}: ${week[key]} in 7 days, ${today[key]} today`}
+          >
+            <Txt variant="title" numberOfLines={1} adjustsFontSizeToFit>
+              {week[key].toLocaleString()}
+            </Txt>
+            <Txt variant="caption" color={t.muted} numberOfLines={1}>
+              {label}
+            </Txt>
+            <Txt variant="caption" color={t.faint} numberOfLines={1}>
+              {today[key].toLocaleString()} today
+            </Txt>
           </View>
         ))}
       </View>
@@ -339,66 +355,81 @@ function Stats({ week, today }: { week: Traffic; today: Traffic }) {
 function FailureRow({ f, first, busy, onRetry }: { f: Failure; first: boolean; busy: boolean; onRetry: () => void }) {
   const t = useTheme();
   return (
-    <View style={[styles.failure, !first && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.border }]}>
-      <View style={styles.failureText}>
-        <View style={styles.failureTitle}>
-          <Badge label={f.kind === 'failed' ? 'Not sent' : 'Unreadable'} tone={f.kind === 'failed' ? 'bad' : 'warn'} />
-          <Text style={[styles.subject, { color: t.text }]} numberOfLines={2}>
-            {f.subject || '(no subject)'}
-          </Text>
+    <View>
+      {first ? null : <View style={{ height: 1, backgroundColor: t.border, marginLeft: space.lg }} />}
+      <View style={styles.failure}>
+        <View style={styles.failureText}>
+          <View style={styles.failureTitle}>
+            <Badge label={f.kind === 'failed' ? 'Not sent' : 'Unreadable'} tone={f.kind === 'failed' ? 'bad' : 'warn'} />
+            <Txt variant="body" weight="semibold" numberOfLines={2} style={{ flex: 1 }}>
+              {f.subject || '(no subject)'}
+            </Txt>
+          </View>
+          <Txt variant="caption" color={t.muted}>
+            {failureLine(f)}
+          </Txt>
+          {f.error ? (
+            <Txt variant="caption" color={t.danger}>
+              {f.error}
+            </Txt>
+          ) : null}
+          {f.retryAt ? (
+            <Txt variant="caption" color={t.muted}>
+              Retrying automatically {timeAgo(f.retryAt)}
+            </Txt>
+          ) : null}
         </View>
-        <Text style={[styles.small, { color: t.muted }]}>{failureLine(f)}</Text>
-        {f.error ? <Text style={[styles.small, { color: t.danger }]}>{f.error}</Text> : null}
-        {f.retryAt ? <Text style={[styles.small, { color: t.muted }]}>Retrying automatically {timeAgo(f.retryAt)}</Text> : null}
+        {f.kind === 'failed' ? <Button size="sm" kind="secondary" icon={RotateCw} title="Retry now" loading={busy} onPress={onRetry} /> : null}
       </View>
-      {f.kind === 'failed' ? <SmallButton label="Retry now" busy={busy} onPress={onRetry} /> : null}
     </View>
-  );
-}
-
-function SmallButton({ label, busy, onPress }: { label: string; busy: boolean; onPress: () => void }) {
-  const t = useTheme();
-  if (busy) return <ActivityIndicator color={t.primary} />;
-  return (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} hitSlop={10} onPress={onPress} style={({ pressed }) => [styles.smallButton, { backgroundColor: t.surface2, opacity: pressed ? 0.7 : 1 }]}>
-      <Text style={{ color: t.primary, fontSize: 13, fontWeight: '600' }}>{label}</Text>
-    </Pressable>
   );
 }
 
 // A list row drawn as part of one rounded card, as Section does for a fixed list.
 function Card({ first, last, children }: { first: boolean; last: boolean; children: ReactNode }) {
   const t = useTheme();
-  return <View style={[styles.card, { backgroundColor: t.surface, borderColor: t.border }, first && styles.cardFirst, last && styles.cardLast]}>{children}</View>;
+  return <View style={[styles.card, { backgroundColor: t.surface }, first && styles.cardFirst, last && styles.cardLast]}>{children}</View>;
 }
 
 function Note({ children }: { children: ReactNode }) {
   const t = useTheme();
-  return <Text style={[styles.note, { color: t.muted }]}>{children}</Text>;
+  return (
+    <Txt variant="caption" color={t.muted} style={{ paddingHorizontal: space.md }}>
+      {children}
+    </Txt>
+  );
+}
+
+// A card of rows, while a tab's list loads.
+function RowsSkeleton() {
+  const t = useTheme();
+  return (
+    <View accessibilityLabel="Loading" style={[styles.card, styles.cardFirst, styles.cardLast, { backgroundColor: t.surface }]}>
+      {Array.from({ length: 4 }, (_, i) => (
+        <View key={i} style={styles.skeletonRow}>
+          <View style={{ flex: 1, gap: space.sm }}>
+            <Skeleton width={i % 2 ? '50%' : '65%'} height={13} />
+            <Skeleton width="80%" />
+          </View>
+          <Skeleton width={56} height={20} round={radius.pill} />
+        </View>
+      ))}
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({
-  page: { padding: 16, paddingBottom: 48, maxWidth: 720, width: '100%', alignSelf: 'center' },
-  header: { gap: 14, marginBottom: 14 },
-  chips: { flexDirection: 'row', gap: 8 },
-  form: { gap: 10 },
-  note: { fontSize: 13, lineHeight: 18, paddingHorizontal: 4 },
-  sectionTitle: { fontSize: 13, fontWeight: '600', textTransform: 'uppercase', letterSpacing: 0.5, paddingHorizontal: 4 },
-  stats: { flexDirection: 'row', borderWidth: StyleSheet.hairlineWidth, borderRadius: 12, paddingVertical: 10 },
-  tile: { flex: 1, alignItems: 'center', gap: 1 },
-  tileValue: { fontSize: 20, fontWeight: '700' },
-  tileLabel: { fontSize: 12 },
-  card: { borderLeftWidth: StyleSheet.hairlineWidth, borderRightWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
-  cardFirst: { borderTopWidth: StyleSheet.hairlineWidth, borderTopLeftRadius: 12, borderTopRightRadius: 12 },
-  cardLast: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomLeftRadius: 12, borderBottomRightRadius: 12 },
-  failure: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 12 },
-  failureText: { flex: 1, gap: 4 },
-  failureTitle: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  subject: { flex: 1, fontSize: 15, fontWeight: '600' },
-  small: { fontSize: 13, lineHeight: 18 },
-  smallButton: { paddingHorizontal: 12, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
-  empty: { alignItems: 'center', gap: 8, paddingVertical: 32, paddingHorizontal: 24 },
-  emptyTitle: { fontSize: 17, fontWeight: '600', textAlign: 'center' },
-  emptyText: { fontSize: 14, lineHeight: 20, textAlign: 'center', maxWidth: 420 },
-  footer: { textAlign: 'center', fontSize: 12.5, padding: 16 },
+  page: { padding: space.lg, maxWidth: 720, width: '100%', alignSelf: 'center' },
+  header: { gap: space.lg, marginBottom: space.lg },
+  chips: { flexDirection: 'row', gap: space.sm },
+  form: { gap: space.md },
+  stats: { flexDirection: 'row', borderRadius: radius.lg, paddingVertical: space.md },
+  tile: { flex: 1, alignItems: 'center', gap: 1, paddingHorizontal: space.xs },
+  card: { overflow: 'hidden' },
+  cardFirst: { borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg },
+  cardLast: { borderBottomLeftRadius: radius.lg, borderBottomRightRadius: radius.lg },
+  failure: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.lg, paddingVertical: space.md },
+  failureText: { flex: 1, gap: space.xs },
+  failureTitle: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  skeletonRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.lg, paddingVertical: 13, minHeight: 60 },
 });

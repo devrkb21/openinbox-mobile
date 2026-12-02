@@ -2,34 +2,34 @@
 // those needing attention first. Domains in the Cloudflare accounts that aren't here yet can be
 // set up all at once, as on the web app's Domains page, or one at a time.
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { router, Stack, type Href } from 'expo-router';
+import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { router, type Href } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Cloud, Globe, Plus } from 'lucide-react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { autoAddDomains, listDomains, listProviders, listZones, skippedZones, type AutoProgress, type DomainInfo, type ProviderSummary } from '@/api/admin-system';
 import { useAccounts } from '@/accounts/AccountProvider';
 import { AdminGate } from '@/components/AdminGate';
-import { Badge, Row, Section } from '@/components/Rows';
+import { Row, Section } from '@/components/Rows';
 import { useToast } from '@/components/Toast';
-import { Button, Centered, ErrorText } from '@/components/ui';
 import { domainState, errorText, plural, receivingLabel, sendingLabel, sendingState, waitingZones, zoneLabel } from '@/lib/admin-system';
 import { haptics } from '@/lib/haptics';
 import { useTheme } from '@/lib/theme';
+import { AppBar, Badge, Button, EmptyState, ErrorState, IconButton, radius, Skeleton, space, Txt } from '@/ui';
 
 const ADD = '/admin/domains/add' as Href;
 
 export default function DomainsScreen() {
   return (
-    <>
-      <Stack.Screen options={{ title: 'Domains' }} />
-      <AdminGate>
-        <Domains />
-      </AdminGate>
-    </>
+    <AdminGate>
+      <Domains />
+    </AdminGate>
   );
 }
 
 function Domains() {
   const t = useTheme();
+  const insets = useSafeAreaInsets();
   const qc = useQueryClient();
   const toast = useToast();
   const { api, active } = useAccounts();
@@ -71,19 +71,38 @@ function Domains() {
     }
   };
 
+  const add = () => router.push(ADD);
+  const bar = <AppBar title="Domains" right={<IconButton icon={Plus} label="Add a domain" onPress={add} />} />;
+
   if (domains.isLoading) {
     return (
-      <Centered>
-        <ActivityIndicator color={t.primary} />
-      </Centered>
+      <View style={{ flex: 1, backgroundColor: t.bg }}>
+        {bar}
+        <View accessibilityLabel="Loading" style={styles.page}>
+          <View style={[styles.block, { backgroundColor: t.surface }]}>
+            {Array.from({ length: 4 }, (_, i) => (
+              <View key={i} style={styles.skeletonRow}>
+                <Skeleton width={32} height={32} round={9} />
+                <View style={{ flex: 1, gap: space.sm }}>
+                  <Skeleton width={i % 2 ? '40%' : '50%'} height={13} />
+                  <Skeleton width="75%" />
+                </View>
+                <Skeleton width={56} height={20} round={radius.pill} />
+              </View>
+            ))}
+          </View>
+        </View>
+      </View>
     );
   }
   if (domains.error || !domains.data) {
     return (
-      <Centered>
-        <ErrorText>{errorText(domains.error, "The domains couldn't be loaded.")}</ErrorText>
-        <Button title="Try again" kind="secondary" onPress={() => void domains.refetch()} />
-      </Centered>
+      <View style={{ flex: 1, backgroundColor: t.bg }}>
+        {bar}
+        <View style={styles.center}>
+          <ErrorState message={errorText(domains.error, "The domains couldn't be loaded.")} onRetry={() => void domains.refetch()} />
+        </View>
+      </View>
     );
   }
 
@@ -99,19 +118,10 @@ function Domains() {
     items.map((d, i) => <DomainRow key={d.id} domain={d} first={i === 0} providers={providers.data} />);
 
   return (
-    <>
-      <Stack.Screen
-        options={{
-          headerRight: () => (
-            <Pressable accessibilityRole="button" accessibilityLabel="Add a domain" hitSlop={10} onPress={() => router.push(ADD)}>
-              <Text style={{ color: t.primary, fontSize: 16, fontWeight: '600' }}>Add</Text>
-            </Pressable>
-          ),
-        }}
-      />
+    <View style={{ flex: 1, backgroundColor: t.bg }}>
+      {bar}
       <ScrollView
-        style={{ backgroundColor: t.bg }}
-        contentContainerStyle={styles.page}
+        contentContainerStyle={[styles.page, { paddingBottom: space.xxxl + insets.bottom }]}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -130,6 +140,8 @@ function Domains() {
           <Section note={waiting.map(zoneLabel).join(', ')}>
             <Row
               first
+              icon={Cloud}
+              iconColor={t.warning}
               label={`${plural(waiting.length, 'domain')} in your Cloudflare accounts ${waiting.length === 1 ? "isn't" : "aren't"} set up here yet`}
               right={<Badge label="New" tone="warn" />}
             />
@@ -140,11 +152,7 @@ function Domains() {
         ) : null}
 
         {list.length === 0 ? (
-          <View style={styles.empty}>
-            <Text style={[styles.emptyTitle, { color: t.text }]}>No domains yet</Text>
-            <Text style={[styles.emptyText, { color: t.muted }]}>Add a domain from your Cloudflare account to start receiving mail.</Text>
-            <Button title="Add a domain" onPress={() => router.push(ADD)} />
-          </View>
+          <EmptyState icon={Globe} title="No domains yet" text="Add a domain from your Cloudflare account to start receiving mail." action={<Button title="Add a domain" icon={Plus} onPress={add} />} />
         ) : (
           <>
             {attention.length ? <Section title="Needs attention">{rows(attention)}</Section> : null}
@@ -156,21 +164,24 @@ function Domains() {
                 {rows(rest)}
               </Section>
             ) : null}
-            <Button title="Add a domain" kind="secondary" onPress={() => router.push(ADD)} />
+            <Button title="Add a domain" kind="secondary" icon={Plus} onPress={add} />
           </>
         )}
       </ScrollView>
-    </>
+    </View>
   );
 }
 
 function DomainRow({ domain: d, first, providers }: { domain: DomainInfo; first: boolean; providers: ProviderSummary[] | undefined }) {
+  const t = useTheme();
   const state = domainState(d);
   const send = sendingState(d.id, providers);
   const facts = [receivingLabel(d.status), send ? sendingLabel(send) : null, plural(d.addresses, 'address', 'addresses'), d.relayed ? 'through a relay' : null].filter(Boolean).join(' · ');
   return (
     <Row
       first={first}
+      icon={Globe}
+      iconColor={state.tone === 'bad' ? t.danger : state.tone === 'warn' ? t.warning : state.tone === 'good' ? t.primary : t.muted}
       label={d.name}
       detail={state.problem ? `${facts}\n${state.problem}` : facts}
       right={<Badge label={state.label} tone={state.tone} />}
@@ -191,12 +202,13 @@ function AutoSetup({ progress: p, onClose }: { progress: AutoProgress; onClose?:
   return (
     <>
       <Section title="Setting up your domains" note={p.phase === 'finished' ? undefined : 'Every domain the Cloudflare token can reach, one after another. Keep this screen open.'}>
-        {p.phase === 'finding' ? <Row first label="Looking for domains in your Cloudflare accounts…" right={<ActivityIndicator color={t.primary} />} /> : null}
-        {p.phase !== 'finding' && !p.rows.length && !p.error ? <Row first label="Every domain the token can reach is already set up." /> : null}
+        {p.phase === 'finding' ? <Row first icon={Cloud} label="Looking for domains in your Cloudflare accounts…" right={<ActivityIndicator color={t.primary} />} /> : null}
+        {p.phase !== 'finding' && !p.rows.length && !p.error ? <Row first icon={Cloud} label="Every domain the token can reach is already set up." /> : null}
         {p.rows.map((r, i) => (
           <Row
             key={r.id}
             first={i === 0 && p.phase !== 'finding'}
+            icon={Globe}
             label={r.relayed ? `${r.name} (through a relay)` : r.name}
             detail={r.detail}
             right={r.state === 'working' ? <ActivityIndicator color={t.primary} /> : <Badge label={ROW_BADGE[r.state].label} tone={ROW_BADGE[r.state].tone} />}
@@ -204,7 +216,9 @@ function AutoSetup({ progress: p, onClose }: { progress: AutoProgress; onClose?:
         ))}
         {p.error ? (
           <View style={styles.inset}>
-            <ErrorText>{p.error}</ErrorText>
+            <Txt accessibilityRole="alert" variant="callout" color={t.danger}>
+              {p.error}
+            </Txt>
           </View>
         ) : null}
         {onClose ? (
@@ -216,7 +230,7 @@ function AutoSetup({ progress: p, onClose }: { progress: AutoProgress; onClose?:
       {p.skipped.length ? (
         <Section title="Left for you to decide" note="Add these one at a time with Add a domain.">
           {p.skipped.map((s, i) => (
-            <Row key={s.zoneId} first={i === 0} label={s.name} detail={s.detail} />
+            <Row key={s.zoneId} first={i === 0} icon={Globe} iconColor={t.muted} label={s.name} detail={s.detail} />
           ))}
         </Section>
       ) : null}
@@ -225,9 +239,9 @@ function AutoSetup({ progress: p, onClose }: { progress: AutoProgress; onClose?:
 }
 
 const styles = StyleSheet.create({
-  page: { padding: 16, gap: 20, paddingBottom: 48, maxWidth: 720, width: '100%', alignSelf: 'center' },
-  inset: { paddingHorizontal: 14, paddingVertical: 12 },
-  empty: { alignItems: 'center', gap: 12, paddingVertical: 48, paddingHorizontal: 24 },
-  emptyTitle: { fontSize: 20, fontWeight: '700', textAlign: 'center' },
-  emptyText: { fontSize: 15, lineHeight: 22, textAlign: 'center', maxWidth: 420 },
+  page: { padding: space.lg, gap: space.xl, maxWidth: 720, width: '100%', alignSelf: 'center' },
+  center: { flex: 1, justifyContent: 'center' },
+  inset: { paddingHorizontal: space.lg, paddingVertical: space.md },
+  block: { borderRadius: radius.lg, overflow: 'hidden' },
+  skeletonRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.lg, paddingVertical: 13, minHeight: 60 },
 });

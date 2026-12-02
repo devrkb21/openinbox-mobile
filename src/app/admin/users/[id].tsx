@@ -2,10 +2,12 @@
 // password); the inboxes they can read; and deleting them. Mirrors the web app's user page, and
 // offers only what the server allows (see userRules).
 import { useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { router, Stack, useLocalSearchParams, type Href } from 'expo-router';
+import { ActivityIndicator, KeyboardAvoidingView, Platform, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { router, useLocalSearchParams, type Href } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Clipboard from 'expo-clipboard';
+import { Clock, Copy, Inbox, KeyRound, LogIn, ShieldCheck, Trash2, User, Users, UserX } from 'lucide-react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   deleteUser,
   listMailboxes,
@@ -21,12 +23,10 @@ import {
 import { useAccounts } from '@/accounts/AccountProvider';
 import { useMe } from '@/accounts/useMe';
 import { AdminGate } from '@/components/AdminGate';
-import { Badge, Row, Section } from '@/components/Rows';
+import { Row, Section } from '@/components/Rows';
 import { Sheet, type SheetOption } from '@/components/Sheet';
 import { useToast } from '@/components/Toast';
-import { Button, Centered, Chip, ErrorText, Field } from '@/components/ui';
 import {
-  accessChoices,
   accessOf,
   dayLabel,
   errorText,
@@ -44,13 +44,19 @@ import {
   type Access,
   type UserRules,
 } from '@/lib/admin-people';
-import { avatarColor, initials } from '@/lib/avatar';
 import { confirm } from '@/lib/confirm';
 import { haptics } from '@/lib/haptics';
 import { useTheme } from '@/lib/theme';
+import { AppBar, Avatar, Badge, Button, EmptyState, ErrorState, Field, radius, Segmented, Skeleton, space, Txt } from '@/ui';
+import { accessOptions, Choice } from '../inboxes/new';
+import { SignInCard } from './new';
 
-const MONO = Platform.select({ ios: 'Menlo', default: 'monospace' });
 const AVATAR = 56;
+
+const ROLES: { value: 'member' | 'admin'; label: string }[] = [
+  { value: 'member', label: 'Member' },
+  { value: 'admin', label: 'Admin' },
+];
 
 // What the bottom sheet shows. Kept while it slides away, so its content doesn't change under
 // the finger.
@@ -59,12 +65,9 @@ type SheetKind = { kind: 'access'; mailboxId: number } | { kind: 'delete' } | { 
 export default function UserScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   return (
-    <>
-      <Stack.Screen options={{ title: 'User' }} />
-      <AdminGate>
-        <UserLoader id={Number(id)} />
-      </AdminGate>
-    </>
+    <AdminGate>
+      <UserLoader id={Number(id)} />
+    </AdminGate>
   );
 }
 
@@ -75,17 +78,34 @@ function UserLoader({ id }: { id: number }) {
   const user = users.data?.find((u) => u.id === id);
   if (users.isLoading) {
     return (
-      <Centered>
-        <ActivityIndicator color={t.primary} />
-      </Centered>
+      <View style={{ flex: 1, backgroundColor: t.bg }}>
+        <AppBar title="User" onBack={leave} />
+        <View accessibilityLabel="Loading" style={styles.page}>
+          <View style={styles.head}>
+            <Skeleton width={AVATAR} height={AVATAR} round={AVATAR / 2} />
+            <View style={[styles.headText, { gap: space.md, paddingTop: space.xs }]}>
+              <Skeleton width="60%" height={22} />
+              <Skeleton width="85%" />
+            </View>
+          </View>
+          <View style={[styles.block, { backgroundColor: t.surface, height: 280 }]} />
+          <View style={[styles.block, { backgroundColor: t.surface, height: 216 }]} />
+        </View>
+      </View>
     );
   }
   if (!user) {
     return (
-      <Centered>
-        {users.error ? <ErrorText>{errorText(users.error)}</ErrorText> : <Text style={{ color: t.text, fontSize: 17, fontWeight: '600' }}>User not found</Text>}
-        {users.error ? <Button title="Try again" kind="secondary" onPress={() => void users.refetch()} /> : <Button title="Back to users" kind="secondary" onPress={leave} />}
-      </Centered>
+      <View style={{ flex: 1, backgroundColor: t.bg }}>
+        <AppBar title="User" onBack={leave} />
+        <View style={styles.center}>
+          {users.error ? (
+            <ErrorState message={errorText(users.error)} onRetry={() => void users.refetch()} />
+          ) : (
+            <EmptyState icon={UserX} title="User not found" action={<Button title="Back to users" kind="secondary" size="md" onPress={leave} />} />
+          )}
+        </View>
+      </View>
     );
   }
   // Keyed, so the form starts again from the saved values for another user.
@@ -132,6 +152,7 @@ function useRun() {
 
 function UserDetail({ user, users, refreshing, onRefresh }: { user: AdminUser; users: AdminUser[]; refreshing: boolean; onRefresh: () => void }) {
   const t = useTheme();
+  const insets = useSafeAreaInsets();
   const qc = useQueryClient();
   const toast = useToast();
   const { api, active } = useAccounts();
@@ -221,154 +242,162 @@ function UserDetail({ user, users, refreshing, onRefresh }: { user: AdminUser; u
   const sheetTitle = sheet.kind === 'access' ? sheetMailbox?.address : sheet.kind === 'delete' ? 'Give their inbox access and assigned conversations to' : 'Share these sign-in details';
   const sheetOptions: SheetOption[] | undefined =
     sheet.kind === 'access' && sheetMailbox
-      ? accessChoices(accessOf(sheetMailbox.members, user.id)).map((c) => ({ label: c.label, detail: c.detail, danger: c.danger, onPress: () => changeAccess(sheetMailbox.id, c.access) }))
+      ? accessOptions(accessOf(sheetMailbox.members, user.id), (access) => changeAccess(sheetMailbox.id, access))
       : sheet.kind === 'delete'
         ? [
-            { label: 'Nobody', detail: 'Their inbox access ends with them.', onPress: () => afterSheet(() => void remove(null)) },
-            ...others.map((u) => ({ label: personLabel(u, others), detail: u.name ? u.email : undefined, onPress: () => afterSheet(() => void remove(u)) })),
+            { label: 'Nobody', detail: 'Their inbox access ends with them.', icon: UserX, onPress: () => afterSheet(() => void remove(null)) },
+            ...others.map((u) => ({ label: personLabel(u, others), detail: u.name ? u.email : undefined, icon: User, onPress: () => afterSheet(() => void remove(u)) })),
           ]
         : undefined;
   const details = sheet.kind === 'password' && active ? signInDetails(active.server, user.email, sheet.password) : null;
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: t.bg }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <Stack.Screen options={{ title: label }} />
-      <ScrollView
-        contentContainerStyle={styles.page}
-        keyboardShouldPersistTaps="handled"
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={t.primary} />}
-      >
-        <View style={styles.head}>
-          <View style={[styles.avatar, { backgroundColor: avatarColor(user.email) }]}>
-            <Text style={styles.avatarText}>{initials({ name: user.name, address: user.email })}</Text>
-          </View>
-          <View style={styles.headText}>
-            <Text style={[styles.title, { color: t.text }]}>
-              {label}
-              {rules.isMe ? <Text style={{ color: t.faint, fontWeight: '400' }}> (you)</Text> : null}
-            </Text>
-            <View style={styles.badges}>
-              <Badge label={roleLabel(user.role)} tone={rules.isOwner ? 'primary' : 'neutral'} />
-              {!enabled && <Badge label="Disabled" tone="bad" />}
-              {user.totpEnabled && <Badge label="Two-factor" tone="good" />}
+    <View style={{ flex: 1, backgroundColor: t.bg }}>
+      <AppBar title={label} onBack={leave} />
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <ScrollView
+          contentContainerStyle={[styles.page, { paddingBottom: space.xxxl + insets.bottom }]}
+          keyboardShouldPersistTaps="handled"
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={t.primary} />}
+        >
+          <View style={styles.head}>
+            <Avatar person={{ name: user.name, email: user.email }} size={AVATAR} />
+            <View style={styles.headText}>
+              <Txt variant="title">
+                {label}
+                {rules.isMe ? (
+                  <Txt variant="title" weight="regular" color={t.faint}>
+                    {' '}
+                    (you)
+                  </Txt>
+                ) : null}
+              </Txt>
+              <View style={styles.badges}>
+                <Badge label={roleLabel(user.role)} tone={rules.isOwner ? 'primary' : 'neutral'} />
+                {!enabled && <Badge label="Disabled" tone="bad" />}
+                {user.totpEnabled && <Badge label="Two-factor" tone="good" />}
+              </View>
+              <Txt variant="caption" color={t.muted}>
+                {user.email} · added {dayLabel(user.createdAt)} · {user.lastLoginAt ? `last signed in ${timeAgo(user.lastLoginAt)}` : 'never signed in'}
+              </Txt>
             </View>
-            <Text style={{ color: t.muted, fontSize: 13, lineHeight: 18 }}>
-              {user.email} · added {dayLabel(user.createdAt)} · {user.lastLoginAt ? `last signed in ${timeAgo(user.lastLoginAt)}` : 'never signed in'}
-            </Text>
           </View>
-        </View>
 
-        <Section title="General">
-          <View style={styles.form}>
-            <Field label="Name" value={name} onChangeText={setName} autoCapitalize="words" />
-            <Field label="Sign-in email" value={email} onChangeText={setEmail} autoCapitalize="none" autoCorrect={false} keyboardType="email-address" />
-            <View style={styles.field}>
-              <Text style={[styles.label, { color: t.text }]}>Role</Text>
+          <Section title="General">
+            <View style={styles.form}>
+              <Field label="Name" value={name} onChangeText={setName} autoCapitalize="words" />
+              <Field label="Sign-in email" value={email} onChangeText={setEmail} autoCapitalize="none" autoCorrect={false} keyboardType="email-address" />
               {rules.isOwner ? (
-                <>
-                  <Text style={{ color: t.text, fontSize: 15, lineHeight: 21 }}>Owner: full access, including recovery with the recovery key.</Text>
-                  <Text style={[styles.hint, { color: t.muted }]}>The owner set up this server. Ownership cannot be changed here.</Text>
-                </>
+                <Choice label="Role" hint="The owner set up this server. Ownership cannot be changed here.">
+                  <Txt variant="body">Owner: full access, including recovery with the recovery key.</Txt>
+                </Choice>
               ) : (
-                <>
-                  <View style={styles.chips}>
-                    <Chip label="Member" active={role === 'member'} onPress={() => setRole('member')} />
-                    <Chip label="Admin" active={role === 'admin'} onPress={() => setRole('admin')} />
-                  </View>
-                  <Text style={[styles.hint, { color: t.muted }]}>{role === 'admin' ? 'Manages domains, providers, inboxes and users.' : 'Uses their inboxes and nothing else.'}</Text>
-                </>
+                <Choice label="Role" hint={role === 'admin' ? 'Manages domains, providers, inboxes and users.' : 'Uses their inboxes and nothing else.'}>
+                  <Segmented value={role} options={ROLES} onChange={setRole} />
+                </Choice>
               )}
+              {saveError ? (
+                <Txt accessibilityRole="alert" variant="callout" color={t.danger}>
+                  {saveError}
+                </Txt>
+              ) : null}
+              <Button title="Save" onPress={() => void save()} loading={busy === 'general'} disabled={!changed || !!busy} />
             </View>
-            <ErrorText>{saveError}</ErrorText>
-            <Button title="Save" onPress={() => void save()} loading={busy === 'general'} disabled={!changed || !!busy} />
-          </View>
-        </Section>
-
-        <Section title="Sign-in and security" note={securityNote(rules, user.totpEnabled)}>
-          <Row
-            first
-            label="Sign-in"
-            detail={enabled ? 'Allowed' : 'Disabled'}
-            right={rules.canChangeStatus ? <TextButton label={enabled ? 'Disable' : 'Enable'} danger={enabled} busy={busy === 'status'} disabled={!!busy} onPress={() => void toggleSignIn()} /> : undefined}
-          />
-          <Row
-            label="Two-factor"
-            detail={user.totpEnabled ? 'On' : 'Off'}
-            right={user.totpEnabled && rules.canResetTwoFactor ? <TextButton label="Turn off" busy={busy === '2fa'} disabled={!!busy} onPress={() => void turnOffTwoFactor()} /> : undefined}
-          />
-          <Row
-            label="Password"
-            detail={user.mustChangePassword ? 'Temporary' : 'Set'}
-            right={rules.canResetPassword && !rules.isMe ? <TextButton label="Reset" busy={busy === 'reset'} disabled={!!busy} onPress={() => void reset()} /> : undefined}
-          />
-          <Row label="Last sign-in" detail={lastSignIn(user)} />
-        </Section>
-
-        <Section title="Inbox access" note="The inboxes this person can read. Tap one to change their access. Admins don't see inboxes they aren't members of.">
-          {mailboxes.isLoading ? (
-            <Row first label="Loading inboxes…" />
-          ) : mailboxes.error && !mailboxes.data ? (
-            <Row first label={errorText(mailboxes.error)} detail="Pull down to try again." />
-          ) : !mailboxes.data?.length ? (
-            <Row first label="No inboxes yet." />
-          ) : (
-            mailboxes.data.map((m, i) => {
-              const access = accessOf(m.members, user.id);
-              return (
-                <Row
-                  key={m.id}
-                  first={i === 0}
-                  label={m.address}
-                  detail={`${kindLabel(m.kind)} · ${plural(m.members.length, 'member')}`}
-                  right={
-                    busy === `access-${m.id}` ? (
-                      <ActivityIndicator color={t.primary} />
-                    ) : access === 'none' ? undefined : (
-                      <Badge label={access === 'send' ? 'Read and send' : 'Read only'} tone={access === 'send' ? 'good' : 'neutral'} />
-                    )
-                  }
-                  onPress={() => openSheet({ kind: 'access', mailboxId: m.id })}
-                />
-              );
-            })
-          )}
-        </Section>
-
-        {rules.canDelete && (
-          <Section note="They lose access immediately. Their inboxes and mail are kept, and you can hand their access to someone else.">
-            <Row first label="Delete user" danger right={busy === 'delete' ? <ActivityIndicator color={t.danger} /> : undefined} onPress={busy ? undefined : () => openSheet({ kind: 'delete' })} />
           </Section>
-        )}
-      </ScrollView>
+
+          <Section title="Sign-in and security" note={securityNote(rules, user.totpEnabled)}>
+            <Row
+              first
+              icon={LogIn}
+              label="Sign-in"
+              detail={enabled ? 'Allowed' : 'Disabled'}
+              right={
+                rules.canChangeStatus ? (
+                  <Button size="sm" kind={enabled ? 'dangerSoft' : 'secondary'} title={enabled ? 'Disable' : 'Enable'} loading={busy === 'status'} disabled={!!busy} onPress={() => void toggleSignIn()} />
+                ) : undefined
+              }
+            />
+            <Row
+              icon={ShieldCheck}
+              label="Two-factor"
+              detail={user.totpEnabled ? 'On' : 'Off'}
+              right={
+                user.totpEnabled && rules.canResetTwoFactor ? (
+                  <Button size="sm" kind="secondary" title="Turn off" loading={busy === '2fa'} disabled={!!busy} onPress={() => void turnOffTwoFactor()} />
+                ) : undefined
+              }
+            />
+            <Row
+              icon={KeyRound}
+              label="Password"
+              detail={user.mustChangePassword ? 'Temporary' : 'Set'}
+              right={
+                rules.canResetPassword && !rules.isMe ? <Button size="sm" kind="secondary" title="Reset" loading={busy === 'reset'} disabled={!!busy} onPress={() => void reset()} /> : undefined
+              }
+            />
+            <Row icon={Clock} label="Last sign-in" detail={lastSignIn(user)} />
+          </Section>
+
+          <Section title="Inbox access" note="The inboxes this person can read. Tap one to change their access. Admins don't see inboxes they aren't members of.">
+            {mailboxes.isLoading ? (
+              <Row first label="Loading inboxes…" />
+            ) : mailboxes.error && !mailboxes.data ? (
+              <Row first label={errorText(mailboxes.error)} detail="Pull down to try again." />
+            ) : !mailboxes.data?.length ? (
+              <Row first label="No inboxes yet." />
+            ) : (
+              mailboxes.data.map((m, i) => {
+                const access = accessOf(m.members, user.id);
+                return (
+                  <Row
+                    key={m.id}
+                    first={i === 0}
+                    icon={m.kind === 'shared' ? Users : Inbox}
+                    iconColor={access === 'none' ? t.faint : t.primary}
+                    label={m.address}
+                    detail={`${kindLabel(m.kind)} · ${plural(m.members.length, 'member')}`}
+                    right={
+                      busy === `access-${m.id}` ? (
+                        <ActivityIndicator color={t.primary} />
+                      ) : access === 'none' ? undefined : (
+                        <Badge label={access === 'send' ? 'Read and send' : 'Read only'} tone={access === 'send' ? 'good' : 'neutral'} />
+                      )
+                    }
+                    onPress={() => openSheet({ kind: 'access', mailboxId: m.id })}
+                  />
+                );
+              })
+            )}
+          </Section>
+
+          {rules.canDelete && (
+            <Section note="They lose access immediately. Their inboxes and mail are kept, and you can hand their access to someone else.">
+              <Row
+                first
+                danger
+                icon={Trash2}
+                label="Delete user"
+                right={busy === 'delete' ? <ActivityIndicator color={t.danger} /> : undefined}
+                onPress={busy ? undefined : () => openSheet({ kind: 'delete' })}
+              />
+            </Section>
+          )}
+        </ScrollView>
+      </KeyboardAvoidingView>
 
       <Sheet visible={sheetOpen} onClose={() => setSheetOpen(false)} title={sheetTitle} options={sheetOptions}>
         {details ? (
           <View style={styles.secret}>
-            <Text style={{ color: t.muted, fontSize: 14, lineHeight: 20 }}>
+            <Txt variant="callout" color={t.muted}>
               Send them to {firstName(user.name)} privately. The password works once; they&apos;ll choose a new one.
-            </Text>
-            <View style={[styles.secretCard, { borderColor: t.border }]}>
-              {details.rows.map(([k, v], i) => {
-                const secret = k === 'Password';
-                return (
-                  <View key={k} style={[styles.secretRow, i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.border }]}>
-                    <View style={{ flex: 1, gap: 2 }}>
-                      <Text style={{ color: t.faint, fontSize: 12.5 }}>{k}</Text>
-                      <Text selectable style={{ color: t.text, fontSize: 15, fontFamily: secret ? MONO : undefined }}>
-                        {v}
-                      </Text>
-                    </View>
-                    {secret && <TextButton label="Copy" onPress={() => void copy(v)} />}
-                  </View>
-                );
-              })}
-            </View>
-            <Button title="Copy all" kind="secondary" onPress={() => void copy(details.text)} />
+            </Txt>
+            <SignInCard rows={details.rows} onCopy={(text) => void copy(text)} />
+            <Button title="Copy all" kind="secondary" icon={Copy} onPress={() => void copy(details.text)} />
             <Button title="Done" onPress={() => setSheetOpen(false)} />
           </View>
         ) : null}
       </Sheet>
-    </KeyboardAvoidingView>
+    </View>
   );
 }
 
@@ -379,38 +408,13 @@ function securityNote(rules: UserRules, totpEnabled: boolean): string | undefine
   return undefined;
 }
 
-function TextButton({ label, onPress, danger, busy, disabled }: { label: string; onPress: () => void; danger?: boolean; busy?: boolean; disabled?: boolean }) {
-  const t = useTheme();
-  const color = danger ? t.danger : t.primary;
-  if (busy) return <ActivityIndicator color={color} />;
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityState={{ disabled: !!disabled }}
-      hitSlop={10}
-      onPress={disabled ? undefined : onPress}
-      style={({ pressed }) => ({ opacity: disabled ? 0.5 : pressed ? 0.6 : 1 })}
-    >
-      <Text style={{ color, fontSize: 15, fontWeight: '600' }}>{label}</Text>
-    </Pressable>
-  );
-}
-
 const styles = StyleSheet.create({
-  page: { padding: 16, gap: 20, maxWidth: 640, width: '100%', alignSelf: 'center' },
-  head: { flexDirection: 'row', gap: 14, alignItems: 'flex-start', paddingHorizontal: 4 },
+  page: { padding: space.lg, gap: space.xl, maxWidth: 640, width: '100%', alignSelf: 'center' },
+  center: { flex: 1, justifyContent: 'center' },
+  head: { flexDirection: 'row', gap: space.lg, alignItems: 'flex-start', paddingHorizontal: space.xs },
   headText: { flex: 1, gap: 6 },
-  avatar: { width: AVATAR, height: AVATAR, borderRadius: AVATAR / 2, alignItems: 'center', justifyContent: 'center' },
-  avatarText: { color: '#fff', fontWeight: '700', fontSize: 20 },
-  title: { fontSize: 22, fontWeight: '700' },
   badges: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  form: { padding: 14, gap: 16 },
-  field: { gap: 6 },
-  label: { fontSize: 14, fontWeight: '600' },
-  hint: { fontSize: 13, lineHeight: 18 },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  secret: { paddingHorizontal: 20, paddingTop: 4, paddingBottom: 8, gap: 12 },
-  secretCard: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 10, overflow: 'hidden' },
-  secretRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, paddingVertical: 10 },
+  form: { padding: space.lg, gap: space.lg },
+  block: { borderRadius: radius.lg },
+  secret: { paddingHorizontal: space.xl, paddingTop: space.xs, paddingBottom: space.sm, gap: space.md },
 });

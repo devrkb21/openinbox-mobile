@@ -52,6 +52,14 @@ export default function RootLayout() {
     const sub = AppState.addEventListener('change', (state) => focusManager.setFocused(state === 'active'));
     return () => sub.remove();
   }, []);
+  // A browser draws its own focus box around a field; the app's fields show focus themselves.
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    const style = document.createElement('style');
+    style.textContent = 'input:focus, textarea:focus { outline: none; }';
+    document.head.appendChild(style);
+    return () => style.remove();
+  }, []);
   // A font that failed to load falls back to the system's; the app still opens.
   if (!fontsLoaded && !fontError) return null;
   return (

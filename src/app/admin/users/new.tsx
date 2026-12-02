@@ -2,36 +2,44 @@
 // (their inbox and their sign-in) or a sign-in email, plus access to existing inboxes. The server
 // makes a temporary password, shown here once to pass on (POST /users).
 import { useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
-import { router, Stack, type Href } from 'expo-router';
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
+import { router, type Href } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Clipboard from 'expo-clipboard';
-import { createUser, listDomains, listMailboxes, peopleKeys, refreshPeople, type AdminDomain } from '@/api/admin-people';
+import { Copy, Inbox, KeyRound, Users } from 'lucide-react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { createUser, listDomains, listMailboxes, peopleKeys, refreshPeople } from '@/api/admin-people';
 import { useAccounts } from '@/accounts/AccountProvider';
 import { AdminGate } from '@/components/AdminGate';
 import { Section } from '@/components/Rows';
-import { Sheet } from '@/components/Sheet';
 import { useToast } from '@/components/Toast';
-import { Button, Chip, ErrorText, Field } from '@/components/ui';
 import { errorText, firstName, newUserBody, signInDetails, suggestLocalPart, type NewUserMode } from '@/lib/admin-people';
 import { haptics } from '@/lib/haptics';
 import { useTheme } from '@/lib/theme';
+import { AppBar, Button, Field, font, Icon, IconButton, radius, Segmented, space, Switch, Tap, Txt } from '@/ui';
+import { AddressInput, Choice } from '../inboxes/new';
 
-const MONO = Platform.select({ ios: 'Menlo', default: 'monospace' });
+const ROLES: { value: 'member' | 'admin'; label: string }[] = [
+  { value: 'member', label: 'Member' },
+  { value: 'admin', label: 'Admin' },
+];
+
+const MODES: { value: NewUserMode; label: string }[] = [
+  { value: 'new', label: 'Create a new inbox' },
+  { value: 'existing', label: 'Sign-in email only' },
+];
 
 export default function NewUserScreen() {
   return (
-    <>
-      <Stack.Screen options={{ title: 'Add a user' }} />
-      <AdminGate>
-        <NewUser />
-      </AdminGate>
-    </>
+    <AdminGate>
+      <NewUser />
+    </AdminGate>
   );
 }
 
 function NewUser() {
   const t = useTheme();
+  const insets = useSafeAreaInsets();
   const qc = useQueryClient();
   const { api, active } = useAccounts();
   const domains = useQuery({ queryKey: peopleKeys.domains(active?.id), queryFn: () => listDomains(api!), enabled: !!api });
@@ -72,88 +80,87 @@ function NewUser() {
   if (created && active) return <Created server={active.server} {...created} />;
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: t.bg }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
-        <Text style={[styles.intro, { color: t.muted }]}>They get a temporary password and choose their own on first sign-in.</Text>
-        <Field label="Name" value={name} onChangeText={setName} autoFocus autoCapitalize="words" returnKeyType="next" />
+    <View style={{ flex: 1, backgroundColor: t.bg }}>
+      <AppBar title="Add a user" />
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <ScrollView contentContainerStyle={[styles.page, { paddingBottom: space.xxxl + insets.bottom }]} keyboardShouldPersistTaps="handled">
+          <Txt variant="callout" color={t.muted} style={styles.intro}>
+            They get a temporary password and choose their own on first sign-in.
+          </Txt>
+          <Field label="Name" value={name} onChangeText={setName} autoFocus autoCapitalize="words" returnKeyType="next" />
 
-        <View style={styles.field}>
-          <Text style={[styles.label, { color: t.text }]}>Role</Text>
-          <View style={styles.chips}>
-            <Chip label="Member" active={role === 'member'} onPress={() => setRole('member')} />
-            <Chip label="Admin" active={role === 'admin'} onPress={() => setRole('admin')} />
-          </View>
-          <Text style={[styles.hint, { color: t.muted }]}>{role === 'admin' ? 'Admins manage domains, providers, inboxes and users.' : 'Members use their inboxes and nothing else.'}</Text>
-        </View>
+          <Choice label="Role" hint={role === 'admin' ? 'Admins manage domains, providers, inboxes and users.' : 'Members use their inboxes and nothing else.'}>
+            <Segmented value={role} options={ROLES} onChange={setRole} />
+          </Choice>
 
-        <View style={styles.field}>
-          <Text style={[styles.label, { color: t.text }]}>Sign-in</Text>
-          <View style={styles.chips}>
-            <Chip label="Create a new inbox" active={mode === 'new'} onPress={() => setMode('new')} />
-            <Chip label="Sign-in email only" active={mode === 'existing'} onPress={() => setMode('existing')} />
-          </View>
-          <Text style={[styles.hint, { color: t.muted }]}>
-            {mode === 'new' ? 'This becomes their inbox and their sign-in.' : 'Any address; give them access to shared inboxes below.'}
-          </Text>
-        </View>
+          <Choice label="Sign-in" hint={mode === 'new' ? 'This becomes their inbox and their sign-in.' : 'Any address; give them access to shared inboxes below.'}>
+            <Segmented value={mode} options={MODES} onChange={setMode} />
+          </Choice>
 
-        {mode === 'new' ? (
-          <AddressInput
-            label="Their address"
-            hint={noDomains ? 'Add a domain first, then create inboxes on it.' : undefined}
-            local={localPart}
-            onLocal={setLocalPart}
-            domain={domain}
-            domains={domainList}
-            onDomain={setDomainId}
-            placeholder={suggested || 'jane'}
-          />
-        ) : (
-          <Field label="Sign-in email" value={email} onChangeText={setEmail} autoCapitalize="none" autoCorrect={false} keyboardType="email-address" />
-        )}
+          {mode === 'new' ? (
+            <AddressInput
+              label="Their address"
+              hint={noDomains ? 'Add a domain first, then create inboxes on it.' : undefined}
+              local={localPart}
+              onLocal={setLocalPart}
+              domain={domain}
+              domains={domainList}
+              onDomain={setDomainId}
+              placeholder={suggested || 'jane'}
+            />
+          ) : (
+            <Field label="Sign-in email" value={email} onChangeText={setEmail} autoCapitalize="none" autoCorrect={false} keyboardType="email-address" />
+          )}
 
-        {!!mailboxes.data?.length && (
-          <Section title="Also give access to">
-            {mailboxes.data.map((m, i) => {
-              const on = shared.includes(m.id);
-              const toggle = (v: boolean) => {
-                haptics.select();
-                setShared((s) => (v ? [...s, m.id] : s.filter((x) => x !== m.id)));
-              };
-              return (
-                <Pressable
-                  key={m.id}
-                  accessibilityRole="switch"
-                  accessibilityLabel={m.address}
-                  accessibilityState={{ checked: on }}
-                  onPress={() => toggle(!on)}
-                  style={[styles.toggleRow, i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.border }]}
-                >
-                  <View style={{ flex: 1, gap: 2 }}>
-                    <Text numberOfLines={1} style={{ color: t.text, fontSize: 15 }}>
-                      {m.address}
-                    </Text>
-                    <Text numberOfLines={1} style={{ color: t.muted, fontSize: 13 }}>
-                      {m.displayName || (m.kind === 'shared' ? 'Shared inbox' : 'Personal')}
-                    </Text>
+          {!!mailboxes.data?.length && (
+            <Section title="Also give access to">
+              {mailboxes.data.map((m, i) => {
+                const on = shared.includes(m.id);
+                const toggle = (v: boolean) => {
+                  haptics.select();
+                  setShared((s) => (v ? [...s, m.id] : s.filter((x) => x !== m.id)));
+                };
+                return (
+                  <View key={m.id}>
+                    {i > 0 ? <View style={[styles.line, { backgroundColor: t.border }]} /> : null}
+                    <Tap accessibilityRole="switch" accessibilityLabel={m.address} accessibilityState={{ checked: on }} onPress={() => toggle(!on)} scale={1} highlight={t.surface2}>
+                      <View style={styles.toggleRow}>
+                        <View style={[styles.tile, { backgroundColor: t.surface2 }]}>
+                          <Icon icon={m.kind === 'shared' ? Users : Inbox} size={17} color={t.primary} />
+                        </View>
+                        <View style={{ flex: 1, gap: 2 }}>
+                          <Txt variant="body" weight="medium" numberOfLines={1}>
+                            {m.address}
+                          </Txt>
+                          <Txt variant="caption" color={t.muted} numberOfLines={1}>
+                            {m.displayName || (m.kind === 'shared' ? 'Shared inbox' : 'Personal')}
+                          </Txt>
+                        </View>
+                        <Switch value={on} onChange={toggle} label={m.address} />
+                      </View>
+                    </Tap>
                   </View>
-                  <Switch value={on} onValueChange={toggle} trackColor={{ true: t.primary }} />
-                </Pressable>
-              );
-            })}
-          </Section>
-        )}
+                );
+              })}
+            </Section>
+          )}
 
-        <ErrorText>{error}</ErrorText>
-        <Button title="Add user" onPress={() => void submit()} loading={busy} disabled={!ready} />
-      </ScrollView>
-    </KeyboardAvoidingView>
+          {error ? (
+            <Txt accessibilityRole="alert" variant="callout" color={t.danger}>
+              {error}
+            </Txt>
+          ) : null}
+          <Button title="Add user" onPress={() => void submit()} loading={busy} disabled={!ready} />
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </View>
   );
 }
 
 // The temporary password, shown once: the server keeps only its hash.
 function Created({ server, name, email, password }: { server: string; name: string; email: string; password: string }) {
   const t = useTheme();
+  const insets = useSafeAreaInsets();
   const toast = useToast();
   const details = signInDetails(server, email, password);
   const copy = async (text: string) => {
@@ -161,107 +168,69 @@ function Created({ server, name, email, password }: { server: string; name: stri
     haptics.tap();
     toast.show('Copied');
   };
+  const done = () => (router.canGoBack() ? router.back() : router.replace('/admin/users' as Href));
   return (
-    <ScrollView style={{ backgroundColor: t.bg }} contentContainerStyle={styles.page}>
-      <View style={{ gap: 6 }}>
-        <Text style={[styles.title, { color: t.text }]}>Share these sign-in details</Text>
-        <Text style={[styles.intro, { color: t.muted }]}>Send them to {firstName(name)} privately. The password works once; they&apos;ll choose a new one.</Text>
-      </View>
-      <Section>
-        {details.rows.map(([label, value], i) => {
-          const secret = label === 'Password';
-          return (
-            <View key={label} style={[styles.detailRow, i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.border }]}>
-              <View style={{ flex: 1, gap: 2 }}>
-                <Text style={{ color: t.faint, fontSize: 12.5 }}>{label}</Text>
-                <Text selectable style={{ color: t.text, fontSize: 15, fontFamily: secret ? MONO : undefined }}>
-                  {value}
-                </Text>
-              </View>
-              {secret && (
-                <Pressable accessibilityRole="button" accessibilityLabel="Copy the password" hitSlop={10} onPress={() => void copy(value)}>
-                  <Text style={{ color: t.primary, fontSize: 15, fontWeight: '600' }}>Copy</Text>
-                </Pressable>
-              )}
-            </View>
-          );
-        })}
-      </Section>
-      <Button title="Copy all" kind="secondary" onPress={() => void copy(details.text)} />
-      <Button title="Done" onPress={() => (router.canGoBack() ? router.back() : router.replace('/admin/users' as Href))} />
-    </ScrollView>
+    <View style={{ flex: 1, backgroundColor: t.bg }}>
+      <AppBar title="Add a user" back="close" onBack={done} />
+      <ScrollView contentContainerStyle={[styles.page, { paddingBottom: space.xxxl + insets.bottom }]}>
+        <View style={styles.createdHead}>
+          <View style={[styles.mark, { backgroundColor: t.primarySoft }]}>
+            <Icon icon={KeyRound} size={26} color={t.primary} />
+          </View>
+          <Txt variant="title" align="center" accessibilityRole="header">
+            Share these sign-in details
+          </Txt>
+          <Txt variant="callout" color={t.muted} align="center">
+            Send them to {firstName(name)} privately. The password works once; they&apos;ll choose a new one.
+          </Txt>
+        </View>
+        <SignInCard rows={details.rows} onCopy={(text) => void copy(text)} />
+        <View style={{ gap: space.md }}>
+          <Button title="Copy all" kind="secondary" icon={Copy} onPress={() => void copy(details.text)} />
+          <Button title="Done" onPress={done} />
+        </View>
+      </ScrollView>
+    </View>
   );
 }
 
-// A new address: its local part typed, its domain picked from the connected ones.
-function AddressInput({
-  label,
-  hint,
-  local,
-  onLocal,
-  domain,
-  domains,
-  onDomain,
-  placeholder,
-}: {
-  label: string;
-  hint?: string;
-  local: string;
-  onLocal: (v: string) => void;
-  domain: AdminDomain | undefined;
-  domains: AdminDomain[];
-  onDomain: (id: number) => void;
-  placeholder?: string;
-}) {
+// Where to sign in, the email and the temporary password, in a card. Also shown after a password
+// reset (users/[id]).
+export function SignInCard({ rows, onCopy }: { rows: [string, string][]; onCopy: (text: string) => void }) {
   const t = useTheme();
-  const [picking, setPicking] = useState(false);
-  const many = domains.length > 1;
   return (
-    <View style={styles.field}>
-      <Text style={[styles.label, { color: t.text }]}>{label}</Text>
-      <View style={[styles.address, { backgroundColor: t.surface, borderColor: t.border }]}>
-        <TextInput
-          accessibilityLabel={label}
-          value={local}
-          onChangeText={(v) => onLocal(v.trim())}
-          placeholder={placeholder}
-          placeholderTextColor={t.faint}
-          autoCapitalize="none"
-          autoCorrect={false}
-          keyboardType="email-address"
-          style={[styles.local, { color: t.text }]}
-        />
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={domain ? `Domain ${domain.name}` : 'Domain'}
-          accessibilityHint={many ? 'Choose another domain' : undefined}
-          disabled={!many}
-          onPress={() => setPicking(true)}
-          style={[styles.domain, { backgroundColor: t.surface2, borderLeftColor: t.border }]}
-        >
-          <Text numberOfLines={1} style={{ color: t.muted, fontSize: 15 }}>
-            @{domain?.name ?? '…'}
-            {many ? '  ▾' : ''}
-          </Text>
-        </Pressable>
-      </View>
-      {hint ? <Text style={[styles.hint, { color: t.muted }]}>{hint}</Text> : null}
-      <Sheet visible={picking} onClose={() => setPicking(false)} title="Domain" options={domains.map((d) => ({ label: `@${d.name}`, onPress: () => onDomain(d.id) }))} />
+    <View style={[styles.card, { backgroundColor: t.surface, borderColor: t.borderStrong }]}>
+      {rows.map(([label, value], i) => (
+        <View key={label} style={[styles.cardRow, i > 0 && { borderTopWidth: 1, borderTopColor: t.border }]}>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Txt variant="caption" color={t.faint}>
+              {label}
+            </Txt>
+            <Txt selectable variant="body" style={styles.mono}>
+              {value}
+            </Txt>
+          </View>
+          {label === 'Password' ? (
+            <View style={styles.copy}>
+              <IconButton icon={Copy} label="Copy the password" size={20} color={t.primary} onPress={() => onCopy(value)} />
+            </View>
+          ) : null}
+        </View>
+      ))}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  page: { padding: 16, gap: 18, maxWidth: 640, width: '100%', alignSelf: 'center' },
-  intro: { fontSize: 14, lineHeight: 20 },
-  title: { fontSize: 20, fontWeight: '700' },
-  field: { gap: 6 },
-  label: { fontSize: 14, fontWeight: '600' },
-  hint: { fontSize: 13, lineHeight: 18 },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  address: { flexDirection: 'row', minHeight: 46, borderWidth: 1, borderRadius: 10, overflow: 'hidden' },
-  local: { flex: 1, paddingHorizontal: 12, fontSize: 15 },
-  domain: { maxWidth: '55%', paddingHorizontal: 12, justifyContent: 'center', borderLeftWidth: 1 },
-  toggleRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 10, minHeight: 52 },
-  detailRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 10 },
+  page: { padding: space.lg, gap: space.xl, maxWidth: 640, width: '100%', alignSelf: 'center' },
+  intro: { paddingHorizontal: space.xs },
+  line: { height: 1, marginLeft: space.lg + 32 + space.md },
+  toggleRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.lg, paddingVertical: 11, minHeight: 54 },
+  tile: { width: 32, height: 32, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
+  createdHead: { alignItems: 'center', gap: space.sm, paddingHorizontal: space.lg, paddingTop: space.lg },
+  mark: { width: 64, height: 64, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', marginBottom: space.xs },
+  card: { borderWidth: 1, borderRadius: radius.lg, overflow: 'hidden' },
+  cardRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.lg, paddingVertical: space.sm, minHeight: 60 },
+  copy: { marginRight: -space.sm },
+  mono: { fontFamily: font.mono, letterSpacing: 0 },
 });
