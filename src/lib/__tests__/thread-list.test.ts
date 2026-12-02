@@ -1,4 +1,5 @@
 import type { ThreadSummary } from '@/api/types';
+import { swipeAction } from '../thread-list';
 import {
   applyAction,
   canTrash,
@@ -159,5 +160,21 @@ describe('thread list actions', () => {
     expect(movedMessage('archive', 1)).toBe('Conversation archived');
     expect(movedMessage('trash', 3)).toBe('3 conversations moved to the trash');
     expect(movedMessage('inbox', 2)).toBe('2 conversations moved to the inbox');
+  });
+});
+
+describe('what a swipe is set to do', () => {
+  const unread = { unreadCount: 2, starred: false };
+  const readStarred = { unreadCount: 0, starred: true };
+  it('follows the setting, the view and the conversation', () => {
+    expect(swipeAction('archive', 'inbox', unread)).toBe('archive');
+    expect(swipeAction('archive', 'archive', unread)).toBe('inbox');
+    expect(swipeAction('trash', 'inbox', unread)).toBe('trash');
+    expect(swipeAction('trash', 'trash', unread)).toBeNull();
+    expect(swipeAction('read', 'inbox', unread)).toBe('read');
+    expect(swipeAction('read', 'inbox', readStarred)).toBe('unread');
+    expect(swipeAction('star', 'inbox', unread)).toBe('star');
+    expect(swipeAction('star', 'inbox', readStarred)).toBe('unstar');
+    expect(swipeAction('none', 'inbox', unread)).toBeNull();
   });
 });

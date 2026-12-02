@@ -6,19 +6,23 @@ import { router } from 'expo-router';
 import Constants from 'expo-constants';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useQueryClient } from '@tanstack/react-query';
-import { Bell, Bug, Code, HardDrive, Image as ImageIcon, Info, Lock, Shield, SunMoon, Users } from 'lucide-react-native';
+import { ArrowLeft, ArrowRight, Bell, Bug, Code, HardDrive, Image as ImageIcon, Info, Lock, Shield, SunMoon, Users } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAccounts } from '@/accounts/AccountProvider';
 import { syncPushToken } from '@/accounts/push-sync';
 import { useMe } from '@/accounts/useMe';
 import { Row, Section } from '@/components/Rows';
+import { Sheet } from '@/components/Sheet';
 import { useToast } from '@/components/Toast';
 import { confirm, inform } from '@/lib/confirm';
 import { haptics } from '@/lib/haptics';
 import { getPushToken, pushSupported } from '@/lib/push';
 import { useSettings, type Settings } from '@/lib/settings';
 import { useTheme } from '@/lib/theme';
+import { SWIPE_CHOICES, type SwipeChoice } from '@/lib/thread-list';
 import { AppBar, Segmented, space, Switch, Txt } from '@/ui';
+
+const swipeLabel = (choice: SwipeChoice) => SWIPE_CHOICES.find((c) => c.value === choice)?.label ?? 'Nothing';
 
 const SOURCE = 'https://github.com/devrkb21/openinbox-mobile';
 const PRIVACY = `${SOURCE}/blob/main/PRIVACY.md`;
@@ -45,6 +49,7 @@ export default function SettingsScreen() {
   const insets = useSafeAreaInsets();
   const qc = useQueryClient();
   const toast = useToast();
+  const [swipe, setSwipe] = useState<'swipeRight' | 'swipeLeft' | null>(null);
   const { settings, update } = useSettings();
   const { accounts, active } = useAccounts();
   const { canAdmin, isAdminRole } = useMe();
@@ -95,6 +100,17 @@ export default function SettingsScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: t.bg }}>
       <AppBar title="Settings" border />
+      <Sheet
+        visible={swipe !== null}
+        onClose={() => setSwipe(null)}
+        title={swipe === 'swipeLeft' ? 'Swipe left' : 'Swipe right'}
+        options={SWIPE_CHOICES.map((c) => ({
+          label: swipe && settings[swipe] === c.value ? `${c.label} (now)` : c.label,
+          onPress: () => {
+            if (swipe) choose(swipe, c.value);
+          },
+        }))}
+      />
       <ScrollView contentContainerStyle={{ padding: space.lg, paddingBottom: insets.bottom + space.xxxl, gap: space.xl, maxWidth: 640, width: '100%', alignSelf: 'center' }}>
         <Section title="Appearance">
           <Row first icon={SunMoon} label="Theme" />
@@ -126,6 +142,11 @@ export default function SettingsScreen() {
               />
             }
           />
+        </Section>
+
+        <Section title="Swipe" note="What swiping a conversation in the list does. Archive moves it back to the inbox when it's already archived.">
+          <Row first icon={ArrowRight} label="Swipe right" detail={swipeLabel(settings.swipeRight)} onPress={() => setSwipe('swipeRight')} />
+          <Row icon={ArrowLeft} label="Swipe left" detail={swipeLabel(settings.swipeLeft)} onPress={() => setSwipe('swipeLeft')} />
         </Section>
 
         <Section title="Privacy" note="Images from the web can tell the sender when you open a message, and where you are. With Ask, each message shows a button to load them.">

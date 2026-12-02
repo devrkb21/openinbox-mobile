@@ -87,8 +87,9 @@ export interface ThreadPage {
   nextCursor: string | null;
 }
 
-// snooze needs `until` (milliseconds); see InboxApi.act.
-export type ThreadAction = 'read' | 'unread' | 'star' | 'unstar' | 'archive' | 'inbox' | 'spam' | 'notspam' | 'trash' | 'snooze' | 'unsnooze';
+// snooze needs `until` (milliseconds); see InboxApi.act. delete is for good, and the server only
+// does it to conversations already in Trash or Spam.
+export type ThreadAction = 'read' | 'unread' | 'star' | 'unstar' | 'archive' | 'inbox' | 'spam' | 'notspam' | 'trash' | 'delete' | 'snooze' | 'unsnooze';
 
 // A file to send: `content` is base64. Up to 10, at most 20 MB each and 25 MB together.
 export interface OutgoingAttachment {

@@ -1,6 +1,6 @@
 // Keeps new-mail alerts working: registers this phone with each connected server while alerts are
 // on, and opens the right conversation, on the right account, when an alert is tapped.
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { router } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAccounts } from '@/accounts/AccountProvider';
@@ -11,7 +11,18 @@ import { useSettings } from '@/lib/settings';
 
 export function PushSync() {
   const { accounts, active, ready, switchTo } = useAccounts();
-  const { settings } = useSettings();
+  const { settings, loaded, update } = useSettings();
+  const asking = useRef(false);
+
+  // Right after the first account is connected, ask for notifications once: a mail app is
+  // expected to, and few people would find the switch in Settings. Saying no is remembered.
+  useEffect(() => {
+    if (!loaded || !ready || !accounts.length || settings.notificationsAsked || settings.notifications || asking.current || !pushSupported()) return;
+    asking.current = true;
+    getPushToken()
+      .then(() => update({ notifications: true, notificationsAsked: true }))
+      .catch(() => update({ notificationsAsked: true }));
+  }, [loaded, ready, accounts.length, settings.notificationsAsked, settings.notifications, update]);
   const qc = useQueryClient();
   const on = settings.notifications;
 

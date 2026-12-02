@@ -45,7 +45,8 @@ How to build OpenInbox Mobile and publish it on Google Play. The store text, gra
    The first production build asks to create the upload keystore; let EAS create and keep it. Losing that key means asking Google to reset it.
 
 4. Try the preview APK on a real phone before uploading: connect by QR code, read and send, turn on notifications and send yourself a message.
-5. Upload the `.aab`: in Play Console, or with `npx eas-cli submit --platform android --profile production` (needs a Play service account key; the first upload of a new app must be done by hand in Play Console).
+5. Tag the version on GitHub as a release named `v<version>` (for example `v1.0.1`) once it's live in the store: installed apps check the latest release to tell people an update is out.
+6. Upload the `.aab`: in Play Console, or with `npx eas-cli submit --platform android --profile production` (needs a Play service account key; the first upload of a new app must be done by hand in Play Console).
 
 ## The first time in Play Console
 

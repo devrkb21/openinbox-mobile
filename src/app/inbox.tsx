@@ -24,7 +24,7 @@ import Animated, {
   type SharedValue,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Archive, CircleAlert, Clock, FileText, Inbox, ListFilter, Mail, MailCheck, MailOpen, Paperclip, PenLine, Search, SearchX, Send, ShieldAlert, Star, StarOff, Trash2, X } from 'lucide-react-native';
+import { Archive, CheckCheck, CircleAlert, Clock, FileText, Inbox, ListFilter, Mail, MailCheck, MailOpen, Paperclip, PenLine, Search, SearchX, Send, ShieldAlert, Star, StarOff, Trash2, X } from 'lucide-react-native';
 import { ApiError } from '@/api/client';
 import type { ThreadAction, ThreadSummary, View as MailView } from '@/api/types';
 import type { Account } from '@/accounts/accounts';
@@ -33,6 +33,9 @@ import { Disconnected } from '@/components/Disconnected';
 import { MailDrawer } from '@/components/MailDrawer';
 import { ThreadRow } from '@/components/ThreadRow';
 import { useToast } from '@/components/Toast';
+import { UpdateNotice } from '@/components/UpdateNotice';
+import { confirm } from '@/lib/confirm';
+import { useSettings } from '@/lib/settings';
 import { haptics } from '@/lib/haptics';
 import {
   emptyMessage,
@@ -62,6 +65,7 @@ import {
   updateThreads,
   type Move,
   type MoveAction,
+  type SwipeAction,
   type Taken,
   type ThreadData,
   type ThreadPages,
@@ -109,7 +113,17 @@ export default function InboxScreen() {
   const [box, setBox] = useState<{ account: string | undefined; id: number | 'all' }>({ account: undefined, id: 'all' });
   const [query, setQuery] = useState('');
   const [search, setSearch] = useState('');
-  const [selected, setSelected] = useState<number[]>([]);
+  const qc = useQueryClient();
+  const toast = useToast();
+  const { settings } = useSettings();
+  const [selected, setSelectedIds] = useState<number[]>([]);
+  // "Select all" with more conversations than are loaded: the action goes to the whole view.
+  const [wholeView, setWholeView] = useState(false);
+  const [working, setWorking] = useState(false);
+  const setSelected = useCallback((next: number[] | ((s: number[]) => number[])) => {
+    setWholeView(false);
+    setSelectedIds(next);
+  }, []);
   const [filters, setFilters] = useState<QuickFilter[]>([]);
   const [drawer, setDrawer] = useState(false);
   // Pulled down by hand. The refetch every 30 seconds shows no spinner.
@@ -170,7 +184,7 @@ export default function InboxScreen() {
       }
       setSelected((s) => (s.includes(thread.id) ? s.filter((id) => id !== thread.id) : [...s, thread.id]));
     },
-    [selecting],
+    [selecting, setSelected],
   );
   const open = useCallback(
     (thread: ThreadSummary) => {
@@ -187,14 +201,67 @@ export default function InboxScreen() {
     [actions],
   );
   const swipe = useCallback(
-    (thread: ThreadSummary, action: MoveAction) => {
-      void actions.move([thread], action);
+    (thread: ThreadSummary, action: SwipeAction) => {
+      if (action === 'archive' || action === 'inbox' || action === 'trash') void actions.move([thread], action);
+      else {
+        haptics.tap();
+        void actions.change([thread], action);
+      }
       return leavesView(listView, action);
     },
     [actions, listView],
   );
+  // Everything in the view is selected only when nothing narrows the list on the phone.
+  const canSelectWhole = !search && on.length === 0;
+  const selectAll = () => {
+    haptics.select();
+    setSelectedIds(shown.map((x) => x.id));
+    setWholeView(canSelectWhole && more);
+  };
+  // An action the server does to the whole view, or a deletion for good: no Undo, so it waits
+  // for the server and then reloads the lists.
+  const runOnServer = async (work: () => Promise<number>, done: (count: number) => string) => {
+    setWorking(true);
+    try {
+      const count = await work();
+      haptics.success();
+      toast.show(done(count));
+    } catch (e) {
+      haptics.warning();
+      toast.show(e instanceof ApiError && e.status === 404 ? "This OpenInbox can't do that yet. Update it and try again." : e instanceof ApiError ? e.message : "Can't reach the server. Try again.");
+    } finally {
+      setWorking(false);
+      setSelected([]);
+      void qc.invalidateQueries({ queryKey: ['threads'] });
+    }
+  };
+  const deleteForever = async () => {
+    const all = wholeView;
+    const ids = picked.map((x) => x.id);
+    const n = all ? `all conversations in ${VIEW_TITLES[listView]}` : ids.length === 1 ? 'this conversation' : `these ${ids.length} conversations`;
+    if (!(await confirm('Delete forever?', `This deletes ${n} for good. It can't be undone.`, 'Delete forever', true))) return;
+    await runOnServer(
+      async () => (all ? api!.actOnView({ view: listView, mailbox, action: 'delete' }) : (await api!.act(ids, 'delete')).count),
+      (count) => `${count} deleted forever`,
+    );
+  };
+  const emptyView = async () => {
+    const name = VIEW_TITLES[listView];
+    if (!(await confirm(`Empty ${name}?`, `Every conversation in ${name} is deleted for good. It can't be undone.`, `Empty ${name}`, true))) return;
+    await runOnServer(
+      () => api!.actOnView({ view: listView, mailbox, action: 'delete' }),
+      (count) => `${name} emptied: ${count} deleted`,
+    );
+  };
   const bulk = (action: ThreadAction) => {
     haptics.tap();
+    if (wholeView) {
+      void runOnServer(
+        () => api!.actOnView({ view: listView, mailbox, action }),
+        (count) => `Done for ${count} conversations`,
+      );
+      return;
+    }
     setSelected([]);
     if (action === 'archive' || action === 'inbox' || action === 'trash') void actions.move(picked, action);
     else void actions.change(picked, action);
@@ -255,7 +322,7 @@ export default function InboxScreen() {
       return true;
     });
     return () => sub.remove();
-  }, [selecting]);
+  }, [selecting, setSelected]);
 
   const renderItem = useCallback(
     ({ item }: { item: ListItem }) =>
@@ -273,9 +340,11 @@ export default function InboxScreen() {
           onSelect={select}
           onStar={star}
           onSwipe={swipe}
+          swipeRight={settings.swipeRight}
+          swipeLeft={settings.swipeLeft}
         />
       ),
-    [listView, pickedIds, selecting, open, select, star, swipe],
+    [listView, pickedIds, selecting, open, select, star, swipe, settings.swipeRight, settings.swipeLeft],
   );
 
   if (!ready) {
@@ -309,6 +378,16 @@ export default function InboxScreen() {
           ))}
         </ScrollView>
       ) : null}
+      {search ? null : <UpdateNotice />}
+      {/* Trash and Spam can be emptied in one go; nothing else deletes for good. */}
+      {(listView === 'trash' || listView === 'spam') && !search && threads.length > 0 ? (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, marginHorizontal: space.lg, marginBottom: space.sm, padding: space.md, borderRadius: radius.md, backgroundColor: t.surface2 }}>
+          <Txt variant="caption" color={t.muted} style={{ flex: 1 }}>
+            {listView === 'trash' ? 'Conversations stay in Trash until you delete them for good.' : 'Spam can be deleted for good in one go.'}
+          </Txt>
+          <Button title={`Empty ${VIEW_TITLES[listView]}`} kind="dangerSoft" size="sm" loading={working} onPress={() => void emptyView()} />
+        </View>
+      ) : null}
       {/* Mail from the last visit is still shown: the problem goes above it rather than instead. */}
       {error && threads.length > 0 ? <Notice message={problem} onRetry={() => void refetch()} /> : null}
     </View>
@@ -340,7 +419,12 @@ export default function InboxScreen() {
     <LayoutAnimationConfig skipEntering>
       <View style={{ flex: 1, backgroundColor: t.surface }}>
         {selecting ? (
-          <AppBar border title={`${picked.length} selected`} left={<IconButton icon={X} label="Cancel selection" onPress={() => setSelected([])} />} />
+          <AppBar
+            border
+            title={wholeView ? `All in ${VIEW_TITLES[listView]} selected` : `${picked.length} selected`}
+            left={<IconButton icon={X} label="Cancel selection" onPress={() => setSelected([])} />}
+            right={wholeView || picked.length === shown.length ? undefined : <IconButton icon={CheckCheck} label="Select all" onPress={selectAll} />}
+          />
         ) : (
           <TopBar
             account={active}
@@ -383,6 +467,7 @@ export default function InboxScreen() {
           <Animated.View entering={BAR_IN} exiting={BAR_OUT} style={[styles.bar, { backgroundColor: t.surface, borderTopColor: t.border, paddingBottom: insets.bottom }]}>
             <BarAction icon={bulkMove === 'inbox' ? Inbox : Archive} label={bulkMove === 'inbox' ? 'To inbox' : 'Archive'} onPress={() => bulk(bulkMove)} />
             {canTrash(listView) ? <BarAction icon={Trash2} label="Delete" danger onPress={() => bulk('trash')} /> : null}
+            {listView === 'trash' || listView === 'spam' ? <BarAction icon={Trash2} label="Delete forever" danger onPress={() => void deleteForever()} /> : null}
             {picked.some((x) => x.unreadCount > 0) ? <BarAction icon={MailOpen} label="Mark read" onPress={() => bulk('read')} /> : <BarAction icon={Mail} label="Mark unread" onPress={() => bulk('unread')} />}
             {picked.every((x) => x.starred) ? <BarAction icon={StarOff} label="Unstar" onPress={() => bulk('unstar')} /> : <BarAction icon={Star} label="Star" onPress={() => bulk('star')} />}
           </Animated.View>

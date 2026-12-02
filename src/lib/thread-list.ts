@@ -33,6 +33,33 @@ export function moveAction(view: View): 'archive' | 'inbox' {
   return view === 'archive' || view === 'spam' || view === 'trash' ? 'inbox' : 'archive';
 }
 
+// What a swipe can be set to do (Settings), and what that comes to for one conversation in a view.
+export type SwipeChoice = 'archive' | 'trash' | 'read' | 'star' | 'none';
+export type SwipeAction = MoveAction | 'read' | 'unread' | 'star' | 'unstar';
+
+export const SWIPE_CHOICES: { value: SwipeChoice; label: string }[] = [
+  { value: 'archive', label: 'Archive' },
+  { value: 'trash', label: 'Delete' },
+  { value: 'read', label: 'Mark read or unread' },
+  { value: 'star', label: 'Star' },
+  { value: 'none', label: 'Nothing' },
+];
+
+export function swipeAction(choice: SwipeChoice, view: View, thread: { unreadCount: number; starred: boolean }): SwipeAction | null {
+  switch (choice) {
+    case 'archive':
+      return moveAction(view);
+    case 'trash':
+      return canTrash(view) ? 'trash' : null;
+    case 'read':
+      return thread.unreadCount > 0 ? 'read' : 'unread';
+    case 'star':
+      return thread.starred ? 'unstar' : 'star';
+    default:
+      return null;
+  }
+}
+
 // Deleting moves to the trash, so the trash has no Delete.
 export function canTrash(view: View): boolean {
   return view !== 'trash';

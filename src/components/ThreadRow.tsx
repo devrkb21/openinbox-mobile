@@ -4,19 +4,23 @@ import { memo, useRef } from 'react';
 import { Platform, StyleSheet, useWindowDimensions, View, type AccessibilityActionEvent } from 'react-native';
 import ReanimatedSwipeable, { SwipeDirection, type SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable';
 import Animated, { Extrapolation, interpolate, useAnimatedStyle, useDerivedValue, withSpring, type SharedValue } from 'react-native-reanimated';
-import { Archive, Clock, Inbox, Paperclip, Star, Trash2 } from 'lucide-react-native';
+import { Archive, Clock, Inbox, Mail, MailOpen, Paperclip, Star, StarOff, Trash2 } from 'lucide-react-native';
 import type { ThreadSummary, View as MailView } from '@/api/types';
 import { participantsLabel, shortDate } from '@/lib/format';
 import { haptics } from '@/lib/haptics';
 import { useTheme } from '@/lib/theme';
-import { canTrash, moveAction, type MoveAction } from '@/lib/thread-list';
+import { canTrash, moveAction, swipeAction, type SwipeAction, type SwipeChoice } from '@/lib/thread-list';
 import { Avatar, HIT, Icon, IconButton, motion, radius, space, Tap, Txt, type LucideIcon } from '@/ui';
 
 // What a swipe shows behind the row, and what a screen reader calls the same action.
-const SWIPE: Record<MoveAction, { word: string; label: string; icon: LucideIcon }> = {
+const SWIPE: Record<SwipeAction, { word: string; label: string; icon: LucideIcon }> = {
   archive: { word: 'Archive', label: 'Archive', icon: Archive },
   inbox: { word: 'Inbox', label: 'Move to inbox', icon: Inbox },
   trash: { word: 'Trash', label: 'Delete', icon: Trash2 },
+  read: { word: 'Read', label: 'Mark read', icon: MailOpen },
+  unread: { word: 'Unread', label: 'Mark unread', icon: Mail },
+  star: { word: 'Star', label: 'Star', icon: Star },
+  unstar: { word: 'Unstar', label: 'Unstar', icon: StarOff },
 };
 
 const AVATAR = 40;
@@ -39,10 +43,13 @@ interface Props {
   onSelect: (thread: ThreadSummary) => void;
   onStar: (thread: ThreadSummary) => void;
   // A swipe went through. Returns whether the row leaves the list; if not, it slides back.
-  onSwipe: (thread: ThreadSummary, action: MoveAction) => boolean;
+  onSwipe: (thread: ThreadSummary, action: SwipeAction) => boolean;
+  // What a swipe to the right and to the left is set to do (Settings).
+  swipeRight: SwipeChoice;
+  swipeLeft: SwipeChoice;
 }
 
-export const ThreadRow = memo(function ThreadRow({ thread, view, time, divider, selected, selecting, onPress, onSelect, onStar, onSwipe }: Props) {
+export const ThreadRow = memo(function ThreadRow({ thread, view, time, divider, selected, selecting, onPress, onSelect, onStar, onSwipe, swipeRight, swipeLeft }: Props) {
   const t = useTheme();
   const { width } = useWindowDimensions();
   const swipeable = useRef<SwipeableMethods>(null);
@@ -55,15 +62,22 @@ export const ThreadRow = memo(function ThreadRow({ thread, view, time, divider, 
   // How far to drag before letting go acts. A quick flick counts too.
   const threshold = Math.min(width * 0.35, 180);
   // The page's own color reads on green and red in light and dark mode alike.
-  const tones: Record<MoveAction, { color: string; fg: string }> = {
+  const tones: Record<SwipeAction, { color: string; fg: string }> = {
     archive: { color: t.success, fg: t.surface },
     inbox: { color: t.primary, fg: t.primaryText },
     trash: { color: t.danger, fg: t.surface },
+    read: { color: t.primary, fg: t.primaryText },
+    unread: { color: t.primary, fg: t.primaryText },
+    star: { color: t.star, fg: t.surface },
+    unstar: { color: t.star, fg: t.surface },
   };
+  // What each direction does to this conversation here; null when it does nothing.
+  const right = swipeAction(swipeRight, view, thread);
+  const left = swipeAction(swipeLeft, view, thread);
 
   const swiped = (direction: SwipeDirection) => {
-    const action = direction === SwipeDirection.RIGHT ? move : 'trash';
-    if (!onSwipe(thread, action)) swipeable.current?.close();
+    const action = direction === SwipeDirection.RIGHT ? right : left;
+    if (!action || !onSwipe(thread, action)) swipeable.current?.close();
   };
 
   // Swiping and the star can't be reached with a screen reader, so the row offers them as actions.
@@ -108,8 +122,8 @@ export const ThreadRow = memo(function ThreadRow({ thread, view, time, divider, 
       rightThreshold={threshold}
       overshootLeft={false}
       overshootRight={false}
-      renderLeftActions={(_progress, translation) => <SwipeBackdrop translation={translation} side="left" threshold={threshold} word={SWIPE[move].word} icon={SWIPE[move].icon} {...tones[move]} />}
-      renderRightActions={trash ? (_progress, translation) => <SwipeBackdrop translation={translation} side="right" threshold={threshold} word={SWIPE.trash.word} icon={SWIPE.trash.icon} {...tones.trash} /> : undefined}
+      renderLeftActions={right ? (_progress, translation) => <SwipeBackdrop translation={translation} side="left" threshold={threshold} word={SWIPE[right].word} icon={SWIPE[right].icon} {...tones[right]} /> : undefined}
+      renderRightActions={left ? (_progress, translation) => <SwipeBackdrop translation={translation} side="right" threshold={threshold} word={SWIPE[left].word} icon={SWIPE[left].icon} {...tones[left]} /> : undefined}
       // The haptic goes with the release, when the row starts sliding away; the action runs once
       // it is out of sight, so the row doesn't vanish mid-slide.
       onSwipeableOpenStartDrag={startDrag}

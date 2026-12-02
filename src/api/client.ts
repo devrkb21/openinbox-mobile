@@ -150,6 +150,26 @@ export class InboxApi {
     return this.request<{ ok: true; count: number }>('POST', '/threads/actions', { threadIds, action, ...(until ? { until } : {}) });
   }
 
+  // The same action on every conversation in a view ("select all", "empty Trash"). The server
+  // works in batches; this asks until it has done them all, and returns how many it changed.
+  // 404 on a server without it.
+  async actOnView(p: { view: View; mailbox?: number | 'all'; action: ThreadAction; until?: number }): Promise<number> {
+    let cursor: string | null = null;
+    let count = 0;
+    do {
+      const r: { count: number; nextCursor: string | null } = await this.request('POST', '/threads/actions/view', {
+        view: p.view,
+        mailbox: p.mailbox ?? 'all',
+        action: p.action,
+        ...(p.until ? { until: p.until } : {}),
+        ...(cursor ? { cursor } : {}),
+      });
+      count += r.count;
+      cursor = r.nextCursor;
+    } while (cursor);
+    return count;
+  }
+
   // Where an attachment downloads from, and the header that authorizes it: for downloading to a
   // file on the phone (expo-file-system) rather than into memory.
   attachmentRequest(id: number): { url: string; headers: Record<string, string> } {

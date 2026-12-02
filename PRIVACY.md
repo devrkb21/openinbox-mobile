@@ -6,7 +6,7 @@ OpenInbox Mobile is an email app for [OpenInbox](https://github.com/sums001/Open
 
 ## The short version
 
-- The app talks only to **your own OpenInbox server**. Your mail never passes through us, and we have no servers that receive it.
+- Your mail goes only between your phone and **your own OpenInbox server**. It never passes through us, and we have no servers that receive it.
 - We collect **nothing**: no analytics, no ads, no tracking, no crash reports, no account with us.
 - New-mail notifications say only that new mail arrived, never who sent it or what it says.
 
@@ -22,6 +22,7 @@ OpenInbox Mobile is an email app for [OpenInbox](https://github.com/sums001/Open
 | The phone's make and model (e.g. "Google Pixel 8") | So your server can list this phone under Settings → Devices | Sent to your server when you connect. |
 | A push token, when notifications are on | So your server can tell the phone that new mail arrived | Sent to your server. The server sends the alert through Expo's push service and Google Firebase Cloud Messaging (Apple Push Notification service on iPhone). The alert contains no message content. |
 | App settings (theme, images) | To remember your choices | Kept on your phone. |
+| Nothing: a plain request for the app's latest version number | To tell you when an update is out | Asked from GitHub (api.github.com), at most twice a day. GitHub sees the request's IP address, as any website does; no account, mail or device details are sent. |
 
 Your OpenInbox server is run by you or by your organization, not by us. What it stores and for how long is up to whoever runs it; ask them, or see the OpenInbox documentation.
 

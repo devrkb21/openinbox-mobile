@@ -36,6 +36,7 @@ import { Sheet, type SheetOption } from '@/components/Sheet';
 import { useToast } from '@/components/Toast';
 import { canReplyAll, fullAddress, longDate, messageTime, ownAddresses, recipientsLabel, replyTarget, untilLabel } from '@/lib/conversation';
 import { addressLabel, shortDate } from '@/lib/format';
+import { confirm } from '@/lib/confirm';
 import { haptics } from '@/lib/haptics';
 import { hasRemoteImages } from '@/lib/html';
 import { laterOptions, type Later } from '@/lib/later';
@@ -185,6 +186,9 @@ export default function Thread() {
   // On its way out: a second tap would act twice. Starring doesn't dim the bar.
   const leaving = run.isPending && !!run.variables?.leave;
   const markUnread = () => run.mutate({ action: 'unread', leave: true });
+  const deleteForever = async () => {
+    if (await confirm('Delete forever?', "This deletes the conversation for good. It can't be undone.", 'Delete forever', true)) run.mutate({ action: 'delete', leave: true, done: 'Deleted forever' });
+  };
   const moveToInbox = () => run.mutate({ action: 'inbox', leave: true, done: 'Moved to Inbox' });
 
   const moreOptions: SheetOption[] = [
@@ -199,6 +203,8 @@ export default function Thread() {
       ? { label: 'Not spam', icon: ShieldCheck, onPress: () => run.mutate({ action: 'notspam', leave: true, done: 'Moved to Inbox' }) }
       : { label: 'Report spam', icon: ShieldAlert, onPress: () => run.mutate({ action: 'spam', leave: true, done: 'Marked as spam', undo: 'inbox' }) },
     ...(folder === 'archive' || folder === 'spam' || folder === 'trash' ? [{ label: 'Move to Inbox', icon: Inbox, onPress: moveToInbox }] : []),
+    // Only what is already in Trash or Spam can be deleted for good.
+    ...(folder === 'spam' || folder === 'trash' ? [{ label: 'Delete forever', icon: Trash2, danger: true, onPress: () => void deleteForever() }] : []),
   ];
   const sheetOptions = (): SheetOption[] => {
     if (sheet.kind === 'snooze') {
