@@ -1,14 +1,17 @@
 // A list of choices sliding up from the bottom (More actions, Snooze until…, Send later…).
 import type { ReactNode } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Modal, Pressable, ScrollView, View } from 'react-native';
+import type { LucideIcon } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '@/lib/theme';
+import { Icon, radius, shadow, space, Tap, Txt } from '@/ui';
 
 export interface SheetOption {
   label: string;
   // A second line, such as the time a snooze ends.
   detail?: string;
   danger?: boolean;
+  icon?: LucideIcon;
   onPress: () => void;
 }
 
@@ -17,25 +20,46 @@ export function Sheet({ visible, onClose, title, options, children }: { visible:
   const insets = useSafeAreaInsets();
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent>
-      <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="Close" />
-      <View style={[styles.sheet, { backgroundColor: t.surface, paddingBottom: 12 + insets.bottom }]}>
-        <View style={[styles.grip, { backgroundColor: t.border }]} />
-        {title ? <Text style={[styles.title, { color: t.muted }]}>{title}</Text> : null}
-        <ScrollView style={{ maxHeight: 460 }}>
+      <Pressable style={{ flex: 1, backgroundColor: t.scrim }} onPress={onClose} accessibilityLabel="Close" />
+      <View
+        style={[
+          { backgroundColor: t.surface, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, paddingTop: space.sm, paddingBottom: space.md + insets.bottom, maxWidth: 640, width: '100%', alignSelf: 'center' },
+          shadow(2),
+        ]}
+      >
+        <View style={{ width: 36, height: 4, borderRadius: 2, backgroundColor: t.surface3, alignSelf: 'center', marginBottom: space.sm }} />
+        {title ? (
+          <Txt variant="overline" color={t.faint} style={{ paddingHorizontal: space.xl, paddingVertical: space.sm }}>
+            {title}
+          </Txt>
+        ) : null}
+        <ScrollView style={{ maxHeight: 480 }}>
           {options?.map((o) => (
-            <Pressable
+            <Tap
               key={o.label}
               accessibilityRole="button"
               accessibilityLabel={o.label}
+              scale={1}
+              highlight={t.surface2}
               onPress={() => {
                 onClose();
                 o.onPress();
               }}
-              style={({ pressed }) => [styles.option, { backgroundColor: pressed ? t.surface2 : 'transparent' }]}
             >
-              <Text style={{ color: o.danger ? t.danger : t.text, fontSize: 16 }}>{o.label}</Text>
-              {o.detail ? <Text style={{ color: t.muted, fontSize: 13 }}>{o.detail}</Text> : null}
-            </Pressable>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.lg, paddingHorizontal: space.xl, paddingVertical: 14, minHeight: 54 }}>
+                {o.icon ? <Icon icon={o.icon} size={21} color={o.danger ? t.danger : t.muted} /> : null}
+                <View style={{ flex: 1, gap: 1 }}>
+                  <Txt variant="body" weight="medium" color={o.danger ? t.danger : t.text}>
+                    {o.label}
+                  </Txt>
+                  {o.detail ? (
+                    <Txt variant="caption" color={t.muted}>
+                      {o.detail}
+                    </Txt>
+                  ) : null}
+                </View>
+              </View>
+            </Tap>
           ))}
           {children}
         </ScrollView>
@@ -43,11 +67,3 @@ export function Sheet({ visible, onClose, title, options, children }: { visible:
     </Modal>
   );
 }
-
-const styles = StyleSheet.create({
-  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)' },
-  sheet: { borderTopLeftRadius: 16, borderTopRightRadius: 16, paddingTop: 8, maxWidth: 640, width: '100%', alignSelf: 'center' },
-  grip: { width: 40, height: 4, borderRadius: 2, alignSelf: 'center', marginBottom: 8 },
-  title: { fontSize: 13, fontWeight: '600', paddingHorizontal: 20, paddingVertical: 8, textTransform: 'uppercase', letterSpacing: 0.5 },
-  option: { paddingHorizontal: 20, paddingVertical: 14, gap: 2 },
-});

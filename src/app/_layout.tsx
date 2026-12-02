@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { AppState, Platform } from 'react-native';
 import { Stack } from 'expo-router';
+import * as SplashScreen from 'expo-splash-screen';
+import { Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold, useFonts } from '@expo-google-fonts/inter';
 import { StatusBar } from 'expo-status-bar';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -23,7 +25,14 @@ const DAY = 24 * 60 * 60 * 1000;
 const persister = createAsyncStoragePersister({ storage: AsyncStorage, key: 'openinbox.cache', throttleTime: 2000 });
 const KEPT = new Set(['threads', 'thread', 'mailboxes']);
 
+// The splash screen stays until the fonts are in, so text never jumps from one font to another.
+SplashScreen.preventAutoHideAsync().catch(() => undefined);
+
 export default function RootLayout() {
+  const [fontsLoaded, fontError] = useFonts({ Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold });
+  useEffect(() => {
+    if (fontsLoaded || fontError) SplashScreen.hideAsync().catch(() => undefined);
+  }, [fontsLoaded, fontError]);
   const [client] = useState(
     () =>
       new QueryClient({
@@ -43,6 +52,8 @@ export default function RootLayout() {
     const sub = AppState.addEventListener('change', (state) => focusManager.setFocused(state === 'active'));
     return () => sub.remove();
   }, []);
+  // A font that failed to load falls back to the system's; the app still opens.
+  if (!fontsLoaded && !fontError) return null;
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
@@ -71,27 +82,14 @@ export default function RootLayout() {
 
 function AppStack() {
   const t = useTheme();
+  // Every screen draws its own bar (ui/AppBar), so it can change with the screen.
   return (
     <>
       <StatusBar style={t.dark ? 'light' : 'dark'} />
-      <Stack
-        screenOptions={{
-          headerStyle: { backgroundColor: t.surface },
-          headerTintColor: t.text,
-          headerTitleStyle: { fontWeight: '600' },
-          contentStyle: { backgroundColor: t.bg },
-        }}
-      >
-        <Stack.Screen name="index" options={{ headerShown: false }} />
-        <Stack.Screen name="welcome" options={{ title: 'OpenInbox', headerShown: false }} />
-        <Stack.Screen name="scan" options={{ title: 'Scan the code' }} />
-        <Stack.Screen name="pair" options={{ title: 'Connect this phone' }} />
-        <Stack.Screen name="connect" options={{ title: 'Connect with an API key' }} />
-        <Stack.Screen name="inbox" options={{ title: 'Mail' }} />
-        <Stack.Screen name="thread/[id]" options={{ title: '' }} />
-        <Stack.Screen name="compose" options={{ title: 'New message', presentation: 'modal' }} />
-        <Stack.Screen name="accounts" options={{ title: 'Accounts' }} />
-        <Stack.Screen name="settings" options={{ title: 'Settings' }} />
+      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: t.bg }, animation: 'slide_from_right' }}>
+        <Stack.Screen name="index" options={{ animation: 'none' }} />
+        <Stack.Screen name="welcome" options={{ animation: 'fade' }} />
+        <Stack.Screen name="compose" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
       </Stack>
     </>
   );

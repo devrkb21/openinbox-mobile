@@ -1,73 +1,90 @@
 // Grouped rows, as in Settings and the admin screens: a titled card of rows, each with a label,
-// an optional second line, something on the right, and an optional action.
+// an optional second line, an optional icon, something on the right, and an optional action.
 import type { ReactNode } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { View } from 'react-native';
+import { ChevronRight, type LucideIcon } from 'lucide-react-native';
 import { useTheme } from '@/lib/theme';
+import { Icon, radius, space, Tap, Txt } from '@/ui';
+
+export { Badge } from '@/ui/Controls';
 
 export function Section({ title, note, children }: { title?: string; note?: string; children: ReactNode }) {
   const t = useTheme();
   return (
-    <View style={styles.section}>
-      {title ? <Text style={[styles.sectionTitle, { color: t.muted }]}>{title}</Text> : null}
-      <View style={[styles.card, { backgroundColor: t.surface, borderColor: t.border }]}>{children}</View>
-      {note ? <Text style={[styles.note, { color: t.faint }]}>{note}</Text> : null}
+    <View style={{ gap: space.sm }}>
+      {title ? (
+        <Txt variant="overline" color={t.faint} style={{ paddingHorizontal: space.md }}>
+          {title}
+        </Txt>
+      ) : null}
+      <View style={{ backgroundColor: t.surface, borderRadius: radius.lg, overflow: 'hidden' }}>{children}</View>
+      {note ? (
+        <Txt variant="caption" color={t.faint} style={{ paddingHorizontal: space.md }}>
+          {note}
+        </Txt>
+      ) : null}
     </View>
   );
 }
 
-export function Row({ label, detail, right, onPress, danger, first }: { label: string; detail?: string | null; right?: ReactNode; onPress?: () => void; danger?: boolean; first?: boolean }) {
+export function Row({
+  label,
+  detail,
+  right,
+  onPress,
+  danger,
+  first,
+  icon,
+  iconColor,
+}: {
+  label: string;
+  detail?: string | null;
+  right?: ReactNode;
+  onPress?: () => void;
+  danger?: boolean;
+  first?: boolean;
+  // A small tinted tile on the left.
+  icon?: LucideIcon;
+  iconColor?: string;
+}) {
   const t = useTheme();
+  const tint = danger ? t.danger : (iconColor ?? t.primary);
   const body = (
-    <>
-      <View style={styles.rowText}>
-        <Text style={[styles.label, { color: danger ? t.danger : t.text }]} numberOfLines={2}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.lg, paddingVertical: 13, minHeight: 54 }}>
+      {icon ? (
+        <View style={{ width: 32, height: 32, borderRadius: 9, backgroundColor: danger ? t.dangerSoft : t.surface2, alignItems: 'center', justifyContent: 'center' }}>
+          <Icon icon={icon} size={17} color={tint} />
+        </View>
+      ) : null}
+      <View style={{ flex: 1, gap: 2 }}>
+        <Txt variant="body" weight="medium" color={danger ? t.danger : t.text} numberOfLines={2}>
           {label}
-        </Text>
+        </Txt>
         {detail ? (
-          <Text style={[styles.detail, { color: t.muted }]} numberOfLines={3}>
+          <Txt variant="caption" color={t.muted} numberOfLines={3}>
             {detail}
-          </Text>
+          </Txt>
         ) : null}
       </View>
       {right}
-      {onPress ? <Text style={[styles.chevron, { color: t.faint }]}>›</Text> : null}
-    </>
+      {onPress ? <Icon icon={ChevronRight} size={18} color={t.faint} /> : null}
+    </View>
   );
-  const border = first ? null : { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.border };
-  if (!onPress) return <View style={[styles.row, border]}>{body}</View>;
+  const line = first ? null : <View style={{ height: 1, backgroundColor: t.border, marginLeft: icon ? space.lg + 32 + space.md : space.lg }} />;
+  if (!onPress) {
+    return (
+      <View>
+        {line}
+        {body}
+      </View>
+    );
+  }
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={({ pressed }) => [styles.row, border, { backgroundColor: pressed ? t.surface2 : 'transparent' }]}>
-      {body}
-    </Pressable>
-  );
-}
-
-export function Badge({ label, tone = 'neutral' }: { label: string; tone?: 'neutral' | 'good' | 'warn' | 'bad' | 'primary' }) {
-  const t = useTheme();
-  const colors = {
-    neutral: { bg: t.surface2, fg: t.muted },
-    good: { bg: `${t.success}26`, fg: t.success },
-    warn: { bg: '#f59e0b26', fg: t.dark ? '#fbbf24' : '#b45309' },
-    bad: { bg: `${t.danger}26`, fg: t.danger },
-    primary: { bg: `${t.primary}26`, fg: t.primary },
-  }[tone];
-  return (
-    <View style={[styles.badge, { backgroundColor: colors.bg }]}>
-      <Text style={[styles.badgeText, { color: colors.fg }]}>{label}</Text>
+    <View>
+      {line}
+      <Tap accessibilityRole="button" accessibilityLabel={label} onPress={onPress} scale={1} highlight={t.surface2}>
+        {body}
+      </Tap>
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  section: { gap: 6 },
-  sectionTitle: { fontSize: 13, fontWeight: '600', textTransform: 'uppercase', letterSpacing: 0.5, paddingHorizontal: 4 },
-  card: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 12, overflow: 'hidden' },
-  note: { fontSize: 12.5, lineHeight: 17, paddingHorizontal: 4 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 12, minHeight: 48 },
-  rowText: { flex: 1, gap: 2 },
-  label: { fontSize: 15 },
-  detail: { fontSize: 13, lineHeight: 18 },
-  chevron: { fontSize: 22, marginLeft: 2 },
-  badge: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: 10 },
-  badgeText: { fontSize: 12, fontWeight: '600' },
-});
