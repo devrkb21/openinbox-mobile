@@ -4,7 +4,7 @@ A native, open-source mobile app for [OpenInbox](https://github.com/sums001/Open
 
 It works with **any** OpenInbox server: point it at yours (`mail.example.com`), connect, and read and send your mail from your phone.
 
-> **Status: early development.** It works against a real OpenInbox server today. Not yet built: browser sign-in, notifications and labels. Nothing to install from a store yet. The work on the OpenInbox side is tracked upstream in [sums001/OpenInbox#49](https://github.com/sums001/OpenInbox/issues/49).
+> **Status: getting ready for Google Play.** It works against a real OpenInbox server today. Not yet built: browser sign-in and labels. Nothing to install from a store yet; see [Releasing](docs/release.md). The work on the OpenInbox side is tracked upstream in [sums001/OpenInbox#49](https://github.com/sums001/OpenInbox/issues/49).
 
 ## What it does
 
@@ -16,11 +16,11 @@ It works with **any** OpenInbox server: point it at yours (`mail.example.com`), 
 - **Writing.** Attach photos and files, Cc and Bcc, send later, forward with the original attachments. The app asks before throwing away a message you were writing.
 - **Opens at once.** The mail you last saw is kept on the phone, so the app opens on it, also without a connection, then catches up. New mail shows up every 30 seconds, and when you come back to the app.
 - **Administration, for admins.** Allow the phone with Admin access when connecting it, and manage the server from Settings → Administration: an overview with problems, users (add, edit, reset passwords and two-factor), inboxes (aliases and members), domains (health, repair, catch-all, DMARC), mail flow (failed sends, suppressed and blocked addresses) and activity. Changes to the server's credentials stay in the web app. Needs [sums001/OpenInbox#58](https://github.com/sums001/OpenInbox/pull/58).
+- **New-mail notifications.** Your server sends the alert, and it says only that mail arrived and for which address, never who sent it or what it says. Needs [sums001/OpenInbox#62](https://github.com/sums001/OpenInbox/pull/62).
 - **Private by default.** Remote images stay blocked until you allow them, as in the web app (or turn them on in Settings). Light, dark or system theme.
 
 ## Planned
 
-- **Notifications** that work without the app's publisher holding your server's keys: UnifiedPush on Android, a small push gateway for iOS.
 - **Browser sign-in** for when you only have the phone.
 - **Labels**, once the Inbox API lists them.
 - **Releases:** an APK on GitHub, then F-Droid, Google Play and the App Store.

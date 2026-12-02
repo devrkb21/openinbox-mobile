@@ -39,3 +39,11 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# Per-publisher files: the Firebase config for notifications, signing keys, and builds.
+google-services.json
+GoogleService-Info.plist
+*.jks
+*.keystore
+*.aab
+*.apk
