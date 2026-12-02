@@ -19,14 +19,10 @@ How to build OpenInbox Mobile and publish it on Google Play. The store text, gra
    - For cloud builds, upload it as a file secret so the build can read it:
 
      ```sh
-     npx eas-cli env:create --name GOOGLE_SERVICES_JSON --type file --value ./google-services.json --environment production --environment preview --visibility secret
+     npx eas-cli env:set --name GOOGLE_SERVICES_JSON --type file --value ./google-services.json --environment production --environment preview --visibility secret
      ```
 
-   - Give Expo the key it sends notifications with: in Firebase, Project settings → Service accounts → Generate new private key, then
-
-     ```sh
-     npx eas-cli credentials   # Android → production → Google Service Account → FCM V1 → upload the key
-     ```
+   - Give Expo the key it sends notifications with: in Firebase, Project settings → Service accounts → Generate new private key. Then upload that file on expo.dev: the project → Credentials → the Android app → FCM V1 service account key → Add a service account key. (`npx eas-cli credentials` does the same from a terminal.) Keep the key file out of the repository, and delete it once it's uploaded.
 
 3. **Google Play developer account** ($25 once), with the app created in Play Console as `com.czbd.openinbox`.
 
