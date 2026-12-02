@@ -93,6 +93,7 @@ const EMPTY_ICONS: Record<MailView, LucideIcon> = {
 // Built once: a layout animation made while rendering is rebuilt on every render.
 // Rows below one that was swiped away slide up instead of jumping.
 const ROW_MOVE = LinearTransition.duration(200);
+const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 const BAR_IN = FadeInDown.duration(180);
 const BAR_OUT = FadeOutDown.duration(140);
 const FAB_IN = FadeIn.duration(motion.fast);
@@ -308,7 +309,11 @@ export default function InboxScreen() {
   const pull = async () => {
     setRefreshing(true);
     try {
-      await refetch();
+      // Shown for a moment at least: Android leaves the spinner on screen when it's told to stop
+      // right after it started. And never for long: a refetch that hangs doesn't hold it.
+      await Promise.race([Promise.all([refetch(), wait(500)]), wait(15_000)]);
+    } catch {
+      // The list shows what went wrong.
     } finally {
       setRefreshing(false);
     }

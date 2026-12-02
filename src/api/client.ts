@@ -68,6 +68,9 @@ export async function checkServer(server: string, fetchImpl: Fetch = globalFetch
   return { version: body.version ?? 'unknown' };
 }
 
+const READ_TIMEOUT = 20_000;
+const SEND_TIMEOUT = 90_000;
+
 export class InboxApi {
   constructor(
     readonly server: string,
@@ -81,9 +84,15 @@ export class InboxApi {
   async request<T>(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
     let res: Response;
     const fetchImpl = this.fetchImpl;
+    // A request that gets no answer is given up, so nothing waits on it forever: a phone that
+    // changes network can leave a connection open that never answers. Sending gets longer, for
+    // attachments on a slow connection.
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(), body !== undefined ? SEND_TIMEOUT : READ_TIMEOUT);
     try {
       res = await fetchImpl(`${this.server}/api/v1${path}`, {
         method,
+        signal: abort.signal,
         headers: {
           Accept: 'application/json',
           Authorization: `Bearer ${this.token}`,
@@ -92,12 +101,15 @@ export class InboxApi {
         },
         body: body !== undefined ? JSON.stringify(body) : undefined,
       });
-    } catch {
-      throw new ApiError(0, 'unreachable', `Can't reach ${this.server}.`);
+      if (res.status === 401) this.onRevoked?.();
+      if (!res.ok) throw await readError(res);
+      return (await res.json()) as T;
+    } catch (e) {
+      if (e instanceof ApiError) throw e;
+      throw new ApiError(0, 'unreachable', abort.signal.aborted ? `${this.server} took too long to answer.` : `Can't reach ${this.server}.`);
+    } finally {
+      clearTimeout(timer);
     }
-    if (res.status === 401) this.onRevoked?.();
-    if (!res.ok) throw await readError(res);
-    return (await res.json()) as T;
   }
 
   me() {
