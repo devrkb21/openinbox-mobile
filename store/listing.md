@@ -1,6 +1,16 @@
 # Google Play listing
 
-What to enter in Play Console for OpenInbox Mobile (`com.czbd.openinbox`). Graphics are in this folder: `icon-512.png` (app icon) and `feature-graphic.png` (1024×500). Phone screenshots go in `screenshots/`.
+What to enter in Play Console for OpenInbox Mobile (`com.czbd.openinbox`). Everything Play asks for is in this folder.
+
+## Graphics
+
+| What | File | Size |
+| --- | --- | --- |
+| App icon | `icon-512.png` | 512×512 PNG |
+| Feature graphic | `feature-graphic.png` | 1024×500 PNG |
+| Phone screenshots (upload in this order) | `screenshots/01-inbox.png` … `08-settings.png` | 1080×1920 PNG (9:16) |
+
+The screenshots show sample mail only (`example.com`), no real addresses. Play needs at least two phone screenshots and takes up to eight; tablet screenshots are optional and can be skipped.
 
 ## Main store listing
 
@@ -26,9 +36,11 @@ What to enter in Play Console for OpenInbox Mobile (`com.czbd.openinbox`). Graph
 > • Opens instantly with the mail you last saw, even offline
 >
 > ACT FAST
-> • Swipe to archive or delete, with Undo
-> • Select several at once
+> • Swipe to archive or delete, with Undo, and choose what each swipe does
+> • Select several, or everything in a folder, at once
 > • Snooze until later, mark unread, star, move to inbox
+> • Empty Trash and Spam, or delete forever
+> • New-mail notifications, if you want them
 >
 > WRITE
 > • Reply, reply all and forward, with the original attachments
@@ -57,7 +69,9 @@ What to enter in Play Console for OpenInbox Mobile (`com.czbd.openinbox`). Graph
 > সেকেন্ডেই connect: computer-এ OpenInbox খুলে Settings → Devices → Connect a phone-এ যান, আর app দিয়ে code-টা scan করুন। App-এ কখনো password দিতে হয় না।
 >
 > • সব mailbox-এর Inbox, Sent, Archive, Spam, Trash, খোঁজা
-> • Swipe করে archive বা delete, Undo-সহ
+> • Swipe করে archive বা delete, Undo-সহ; কোন swipe-এ কী হবে নিজে ঠিক করুন
+> • একসাথে অনেকগুলো বা পুরো folder select, Trash আর Spam খালি করা
+> • নতুন mail এলে notification
 > • Reply, Reply all, Forward, attachment, Cc/Bcc, পরে পাঠানো
 > • Admin-দের জন্য: user, inbox, domain, mail flow আর activity, phone থেকেই
 > • কোনো analytics, বিজ্ঞাপন বা tracking নেই; mail শুধু আপনার নিজের server-এ যায়
@@ -101,4 +115,17 @@ What to enter in Play Console for OpenInbox Mobile (`com.czbd.openinbox`). Graph
 
 ## Release notes (first release)
 
-> First release: connect by QR code, read, search, reply and send; swipe actions; attachments; send later; administration for admins.
+> First release: connect by QR code; read, search, reply and send; swipe actions you can set; select all and empty Trash; attachments; send later; new-mail notifications; administration for admins.
+
+## Upload checklist
+
+1. Play Console → Create app: name **OpenInbox**, default language English (United States), App, Free.
+2. Grow → Store presence → Main store listing: the texts above, the icon, the feature graphic and the eight screenshots. Add Bangla under Manage translations.
+3. Store settings: category Communication, the contact email and website.
+4. Policy → App content: privacy policy link, Ads (none), App access (see below), Content rating, Target audience, Data safety, and the declarations, with the answers above.
+5. Testing → Internal testing: create a release, upload the `.aab` from the production build, add the release notes, add testers and install from Play.
+6. When it works on a real phone: promote the release to Production and send it for review.
+
+**App access.** The app needs an account on an OpenInbox server, so Google's reviewers can't get in on their own. Choose "All or some functionality is restricted" and give them a way in: a test account on a server kept for this, with the steps to connect (open the server in a browser, sign in, Settings → Devices → Connect a phone, type the code in the app with "Enter code manually"). Without this, the review is refused.
+
+**Organization accounts** can publish to Production straight away; the 12-testers-for-14-days rule applies only to personal accounts.
