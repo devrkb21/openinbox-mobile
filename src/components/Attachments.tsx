@@ -1,29 +1,80 @@
-// The files attached to a message. Tapping one downloads it: on a phone into the app's cache and
-// then to the share sheet, to open or save it with another app; in the web build, as a browser
-// download. Files the server didn't keep are shown, greyed out, so the reader knows they existed.
+// The files attached to a message, as cards: a tile colored by the kind of file, its name and
+// size. Tapping one downloads it: on a phone into the app's cache and then to a viewer, to read or
+// save it; in the web build, as a browser download. Files the server didn't keep are shown,
+// greyed out, so the reader knows they existed.
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, View } from 'react-native';
 import { Directory, File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
+import Animated, { cancelAnimation, Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
+import { File as FileIcon, FileArchive, FileImage, FileMusic, FilePlay, FileSpreadsheet, FileText, FileType, Presentation } from 'lucide-react-native';
 import type { InboxApi } from '@/api/client';
 import type { Attachment } from '@/api/types';
 import { useAccounts } from '@/accounts/AccountProvider';
-import { downloadErrorText, fileKind, safeFilename, shareMimeType } from '@/lib/attachments';
+import { downloadErrorText, fileCategory, fileKind, safeFilename, shareMimeType, splitFilename, type FileCategory } from '@/lib/attachments';
 import { fileSize } from '@/lib/base64';
-import { useTheme } from '@/lib/theme';
+import { useTheme, type Theme } from '@/lib/theme';
+import { Icon, radius, space, Tap, Txt, type LucideIcon } from '@/ui';
+
+const ICONS: Record<FileCategory, LucideIcon> = {
+  pdf: FileText,
+  image: FileImage,
+  sheet: FileSpreadsheet,
+  doc: FileType,
+  slides: Presentation,
+  archive: FileArchive,
+  audio: FileMusic,
+  video: FilePlay,
+  other: FileIcon,
+};
+
+// The theme has red, green and amber but no violet or blue, so the tiles for images and
+// documents bring their own pair for light and dark.
+const VIOLET = { light: { bg: '#f1ebff', fg: '#7c3aed' }, dark: { bg: '#2a1f4a', fg: '#b9a2ff' } };
+const BLUE = { light: { bg: '#e7f0fe', fg: '#2563eb' }, dark: { bg: '#172a4d', fg: '#8ab4ff' } };
+
+function tileColors(t: Theme, category: FileCategory): { bg: string; fg: string } {
+  const mode = t.dark ? 'dark' : 'light';
+  switch (category) {
+    case 'pdf':
+      return { bg: t.dangerSoft, fg: t.danger };
+    case 'image':
+      return VIOLET[mode];
+    case 'sheet':
+      return { bg: t.successSoft, fg: t.success };
+    case 'doc':
+      return BLUE[mode];
+    case 'archive':
+      return { bg: t.warningSoft, fg: t.warning };
+    default:
+      return { bg: t.surface2, fg: t.muted };
+  }
+}
+
+// One card fills the message's width on a phone; they sit side by side where there's room.
+const CARD_MIN_WIDTH = 232;
+const TILE = 40;
 
 export function Attachments({ attachments }: { attachments: Attachment[] }) {
+  const t = useTheme();
   if (!attachments.length) return null;
   return (
-    <View style={styles.list}>
-      {attachments.map((a) => (
-        <AttachmentRow key={a.id} attachment={a} />
-      ))}
+    <View style={{ gap: space.sm }}>
+      {attachments.length > 1 ? (
+        <Txt variant="overline" color={t.faint}>
+          {attachments.length} attachments
+        </Txt>
+      ) : null}
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
+        {attachments.map((a) => (
+          <AttachmentCard key={a.id} attachment={a} />
+        ))}
+      </View>
     </View>
   );
 }
 
-function AttachmentRow({ attachment: a }: { attachment: Attachment }) {
+function AttachmentCard({ attachment: a }: { attachment: Attachment }) {
   const t = useTheme();
   const { api } = useAccounts();
   const [busy, setBusy] = useState(false);
@@ -39,6 +90,9 @@ function AttachmentRow({ attachment: a }: { attachment: Attachment }) {
 
   const name = a.filename || 'attachment';
   const kept = a.stored;
+  const category = fileCategory(name, a.contentType);
+  const tile = kept ? tileColors(t, category) : { bg: t.surface2, fg: t.faint };
+  const [head, tail] = splitFilename(name);
 
   const open = async () => {
     if (!api || !kept || busy) return;
@@ -58,33 +112,72 @@ function AttachmentRow({ attachment: a }: { attachment: Attachment }) {
     }
   };
 
-  const detail = !kept ? 'Not kept on the server' : busy ? `Downloading…${progress !== null ? ` ${Math.round(progress * 100)}%` : ''}` : fileSize(a.size);
+  const size = `${fileKind(name, a.contentType)} · ${fileSize(a.size)}`;
+  const detail = !kept ? 'Not kept on the server' : busy ? `Downloading…${progress !== null ? ` ${Math.round(progress * 100)}%` : ''}` : size;
   return (
-    <Pressable
+    <Tap
       onPress={() => void open()}
       disabled={!kept}
+      scale={0.98}
+      highlight={t.surface2}
       accessibilityRole="button"
       accessibilityLabel={`${name}, ${kept ? fileSize(a.size) : 'not kept on the server'}`}
       accessibilityHint={kept ? (Platform.OS === 'web' ? 'Downloads the file' : 'Downloads the file to open or save it') : undefined}
       accessibilityState={{ disabled: !kept, busy }}
-      style={({ pressed }) => [styles.row, { borderColor: t.border, backgroundColor: pressed && kept ? t.surface2 : t.surface, opacity: kept ? 1 : 0.5 }]}
+      style={{ flexGrow: 1, flexBasis: CARD_MIN_WIDTH, minWidth: 0, maxWidth: '100%', borderRadius: radius.md, borderWidth: 1, borderColor: error ? t.danger : t.borderStrong, overflow: 'hidden' }}
     >
-      <View style={[styles.badge, { backgroundColor: t.surface2 }]}>
-        <Text style={[styles.kind, { color: t.muted }]} numberOfLines={1}>
-          {fileKind(name, a.contentType)}
-        </Text>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.sm + 2 }}>
+        <View style={{ width: TILE, height: TILE, borderRadius: radius.sm, backgroundColor: tile.bg, alignItems: 'center', justifyContent: 'center' }}>
+          <Icon icon={ICONS[category]} size={20} color={tile.fg} />
+        </View>
+        <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+          {/* Two pieces, the first one shrinking: a long name is cut in the middle and keeps its ending. */}
+          <View style={{ flexDirection: 'row' }}>
+            <Txt variant="callout" weight="medium" numberOfLines={1} style={{ flexShrink: 1 }}>
+              {head}
+            </Txt>
+            {tail ? (
+              <Txt variant="callout" weight="medium" numberOfLines={1} style={{ flexShrink: 0 }}>
+                {tail}
+              </Txt>
+            ) : null}
+          </View>
+          <Txt variant="caption" color={error ? t.danger : t.muted} numberOfLines={2} accessibilityLiveRegion="polite">
+            {error ?? detail}
+          </Txt>
+        </View>
       </View>
-      <View style={styles.text}>
-        <Text style={[styles.name, { color: t.text }]} numberOfLines={1} ellipsizeMode="middle">
-          {name}
-        </Text>
-        <Text style={[styles.detail, { color: error ? t.danger : t.muted }]} numberOfLines={2} accessibilityLiveRegion="polite">
-          {error ?? detail}
-        </Text>
-      </View>
-      {busy && <ActivityIndicator color={t.primary} />}
-    </Pressable>
+      {busy ? <ProgressBar value={progress} color={t.primary} /> : null}
+    </Tap>
   );
+}
+
+// A thin bar along the bottom of a card. It fills as the download goes; when the size isn't known
+// (a browser download), a piece of it sweeps across instead.
+function ProgressBar({ value, color }: { value: number | null; color: string }) {
+  const reduced = useReducedMotion();
+  const filled = useSharedValue(0);
+  const sweep = useSharedValue(0);
+  const known = value !== null;
+
+  useEffect(() => {
+    if (value !== null) filled.set(withTiming(value, { duration: 160, easing: Easing.linear }));
+  }, [value, filled]);
+  useEffect(() => {
+    if (known || reduced) return;
+    sweep.set(0);
+    sweep.set(withRepeat(withTiming(1, { duration: 1100, easing: Easing.linear }), -1));
+    return () => cancelAnimation(sweep);
+  }, [known, reduced, sweep]);
+
+  // Out of the layout and with nothing inside, so changing its width moves nothing else.
+  const style = useAnimatedStyle(() => {
+    if (known) return { left: '0%', width: `${filled.get() * 100}%`, opacity: 1 };
+    // With reduced motion: a still bar, dimmed, in place of the sweep.
+    if (reduced) return { left: '0%', width: '100%', opacity: 0.45 };
+    return { left: `${-40 + sweep.get() * 140}%`, width: '40%', opacity: 1 };
+  });
+  return <Animated.View aria-hidden style={[{ position: 'absolute', bottom: 0, height: 3, borderRadius: 1.5, backgroundColor: color }, style]} />;
 }
 
 async function openOnPhone(api: InboxApi, a: Attachment, signal: AbortSignal, onProgress: (p: number | null) => void) {
@@ -125,13 +218,3 @@ async function downloadInBrowser(api: InboxApi, a: Attachment) {
   // Revoked a while later: some browsers only start reading the file after click() returns.
   setTimeout(() => URL.revokeObjectURL(href), 60_000);
 }
-
-const styles = StyleSheet.create({
-  list: { marginTop: 10, gap: 8 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 10, borderWidth: StyleSheet.hairlineWidth, borderRadius: 10 },
-  badge: { width: 42, height: 42, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
-  kind: { fontSize: 11, fontWeight: '700', letterSpacing: 0.3 },
-  text: { flex: 1, minWidth: 0, gap: 2 },
-  name: { fontSize: 14, fontWeight: '500' },
-  detail: { fontSize: 12 },
-});

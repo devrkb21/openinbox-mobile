@@ -1,5 +1,5 @@
 import type { Address, Mailbox, Message } from '@/api/types';
-import { canReplyAll, fullAddress, ownAddresses, replyAllRecipients, untilLabel } from '../conversation';
+import { canReplyAll, fullAddress, messageTime, ownAddresses, recipientsLabel, replyAllRecipients, replyTarget, untilLabel } from '../conversation';
 
 const a = (address: string, name = ''): Address => ({ name, address });
 const message = (m: Partial<Message>): Message => ({
@@ -66,5 +66,38 @@ describe('untilLabel', () => {
     const now = new Date(2026, 10, 18, 9, 30); // Wednesday
     expect(untilLabel(new Date(2026, 10, 19, 8, 0).getTime(), now)).toMatch(/ 08:00$/);
     expect(untilLabel(new Date(2026, 11, 2, 8, 0).getTime(), now)).toMatch(/^2 .+ 08:00$/);
+  });
+});
+
+describe('replyTarget', () => {
+  it('is the sender, or their Reply-To', () => {
+    expect(replyTarget(message({}))?.address).toBe('ann@example.net');
+    expect(replyTarget(message({ replyTo: a('list@example.net') }))?.address).toBe('list@example.net');
+  });
+  it('is whoever sent mail went to', () => {
+    const sent = message({ direction: 'out', from: a('me@example.org'), to: [a('bob@example.net', 'Bob'), a('ann@example.net')] });
+    expect(replyTarget(sent)?.name).toBe('Bob');
+    expect(replyTarget({ ...sent, to: [] })).toBeUndefined();
+  });
+});
+
+describe('recipientsLabel', () => {
+  const own = ['me@example.org', 'alias@example.org'];
+  it('names everyone it went to, the reader as "me"', () => {
+    const m = message({ to: [a('Me@Example.org', 'Me Myself'), a('bob@example.net', 'Bob Stone')], cc: [a('cy@example.net')] });
+    expect(recipientsLabel(m, own)).toBe('me, Bob Stone, cy@example.net');
+  });
+  it('says "me" once, and so when nobody is listed', () => {
+    expect(recipientsLabel(message({ to: [a('me@example.org'), a('alias@example.org')] }), own)).toBe('me');
+    expect(recipientsLabel(message({ to: [] }), own)).toBe('(nobody)');
+  });
+});
+
+describe('messageTime', () => {
+  const now = new Date(2026, 10, 18, 9, 30);
+  it('shows the time today, the day and time this year, the date before', () => {
+    expect(messageTime(new Date(2026, 10, 18, 8, 5).getTime(), now)).toBe('08:05');
+    expect(messageTime(new Date(2026, 2, 4, 14, 0).getTime(), now)).toBe('4 Mar, 14:00');
+    expect(messageTime(new Date(2025, 10, 21, 14, 0).getTime(), now)).toBe('21/11/2025');
   });
 });

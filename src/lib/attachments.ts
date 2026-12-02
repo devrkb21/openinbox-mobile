@@ -19,6 +19,56 @@ export function fileKind(filename: string, contentType: string): string {
   return byMajor[major] ?? 'FILE';
 }
 
+// What a file is, for the color and icon of its tile.
+export type FileCategory = 'pdf' | 'image' | 'sheet' | 'doc' | 'slides' | 'archive' | 'audio' | 'video' | 'other';
+
+const BY_EXTENSION: Record<Exclude<FileCategory, 'other'>, string[]> = {
+  pdf: ['pdf'],
+  image: ['jpg', 'jpeg', 'png', 'gif', 'webp', 'heic', 'heif', 'svg', 'bmp', 'tif', 'tiff', 'avif'],
+  sheet: ['xls', 'xlsx', 'xlsm', 'csv', 'tsv', 'ods', 'numbers'],
+  doc: ['doc', 'docx', 'odt', 'rtf', 'txt', 'md', 'pages'],
+  slides: ['ppt', 'pptx', 'odp', 'key'],
+  archive: ['zip', 'rar', '7z', 'tar', 'gz', 'tgz', 'bz2', 'xz'],
+  audio: ['mp3', 'wav', 'm4a', 'aac', 'ogg', 'flac'],
+  video: ['mp4', 'mov', 'mkv', 'webm', 'avi', 'm4v'],
+};
+
+// For a name without a known extension: the first pattern the content type matches.
+const BY_TYPE: [FileCategory, RegExp][] = [
+  ['pdf', /^application\/pdf$/],
+  ['image', /^image\//],
+  ['audio', /^audio\//],
+  ['video', /^video\//],
+  ['sheet', /spreadsheet|excel|^text\/csv$/],
+  ['slides', /presentation|powerpoint/],
+  ['doc', /msword|wordprocessing|opendocument\.text|rtf$|^text\/(plain|markdown)$/],
+  ['archive', /zip|compressed|x-tar$|x-rar|x-bzip/],
+];
+
+// From the name's extension when it's a known one, else from the content type.
+export function fileCategory(filename: string, contentType: string): FileCategory {
+  const ext = EXTENSION.exec(filename.trim())?.[1].toLowerCase();
+  if (ext) {
+    for (const [category, list] of Object.entries(BY_EXTENSION) as [FileCategory, string[]][]) {
+      if (list.includes(ext)) return category;
+    }
+  }
+  const type = contentType.split(';')[0].trim().toLowerCase();
+  return BY_TYPE.find(([, pattern]) => pattern.test(type))?.[0] ?? 'other';
+}
+
+// A file name in two parts, so a long one can be cut in the middle and keep its ending in view:
+// "quarterly-report-final.pdf" is ["quarterly-report-fi", "nal.pdf"]. A short name stays whole.
+// A space where the parts meet becomes a non-breaking one, or it would vanish at the join.
+export function splitFilename(name: string): [string, string] {
+  const chars = Array.from(name);
+  const ext = EXTENSION.exec(name)?.[0] ?? '';
+  const tail = Math.min(12, Array.from(ext).length + 3);
+  if (chars.length <= tail + 12) return [name, ''];
+  const nbsp = '\u00a0';
+  return [chars.slice(0, -tail).join('').replace(/ $/, nbsp), chars.slice(-tail).join('').replace(/^ /, nbsp)];
+}
+
 // A name that is safe as a file name on the phone: no folders, no characters file systems refuse,
 // not hidden, and not too long (the extension is kept).
 export function safeFilename(name: string): string {

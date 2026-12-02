@@ -1,5 +1,6 @@
 // Helpers for the conversation screen: who a reply goes to, and how people and dates are shown.
 import type { Address, Mailbox, Message } from '@/api/types';
+import { shortDate } from './format';
 
 // "Ann <ann@example.net>", or the address alone when there's no name.
 export function fullAddress(a: Address): string {
@@ -33,6 +34,19 @@ export function canReplyAll(m: Message, own: string[]): boolean {
   return replyAllRecipients(m, own).length > 1;
 }
 
+// Who a Reply writes to, as the compose screen decides it: the sender (or their Reply-To); for mail
+// the reader sent, whoever it went to first.
+export function replyTarget(m: Message): Address | undefined {
+  return m.direction === 'out' ? m.to[0] : (m.replyTo ?? m.from);
+}
+
+// The line under a sender: everyone the message went to, with the reader as "me".
+export function recipientsLabel(m: Message, own: string[]): string {
+  const mine = new Set(own.map((a) => a.toLowerCase()));
+  const names = [...m.to, ...m.cc].map((a) => (mine.has(a.address.toLowerCase()) ? 'me' : a.name?.trim() || a.address));
+  return [...new Set(names)].join(', ') || '(nobody)';
+}
+
 const pad = (n: number) => String(n).padStart(2, '0');
 
 // When a snooze ends: "Tue 08:00" within the week, "2 Dec 08:00" after.
@@ -46,4 +60,13 @@ export function untilLabel(ms: number, now = new Date()): string {
 // The full date in a message's details: "Tuesday, 18 November 2026 at 09:30", in the phone's language.
 export function longDate(ms: number): string {
   return new Date(ms).toLocaleString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+}
+
+// When a message was sent, beside its sender: "14:05" today, "21 Nov, 14:05" this year, the date
+// alone before that. The details under it have the full date.
+export function messageTime(ms: number, now = new Date()): string {
+  const d = new Date(ms);
+  const day = shortDate(ms, now);
+  if (d.toDateString() === now.toDateString() || d.getFullYear() !== now.getFullYear()) return day;
+  return `${day}, ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }

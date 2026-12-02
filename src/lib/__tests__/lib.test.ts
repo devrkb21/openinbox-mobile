@@ -1,6 +1,7 @@
 import { describeDevice } from '../device-name';
 import { participantsLabel, parseRecipients, quote, replySubject, shortDate } from '../format';
-import { hasRemoteImages, mailDocument } from '../html';
+import { hasRemoteImages, mailDocument, mailTheme } from '../html';
+import type { Theme } from '../theme';
 
 describe('format', () => {
   it('labels participants, newest last', () => {
@@ -37,19 +38,52 @@ describe('format', () => {
 });
 
 describe('html', () => {
+  const light = { dark: false, background: '#ffffff', text: '#16161a', muted: '#5d5d69', link: '#4f46e5', line: '#dcdce3', tint: '#f1f1f4' };
+  const dark = { dark: true, background: '#111114', text: '#f2f2f5', muted: '#a3a3af', link: '#7c7cf8', line: '#2e2e36', tint: '#1b1b20' };
+
   it('blocks scripts always, and remote images until allowed', () => {
-    const blocked = mailDocument({ html: '<p>Hi</p>', text: '' }, { remoteImages: false, dark: false });
+    const blocked = mailDocument({ html: '<p>Hi</p>', text: '' }, { remoteImages: false, theme: light });
     expect(blocked).toContain("default-src 'none'; img-src data: cid:;");
     expect(blocked).not.toContain('script-src');
-    const allowed = mailDocument({ html: '<p>Hi</p>', text: '' }, { remoteImages: true, dark: false });
+    const allowed = mailDocument({ html: '<p>Hi</p>', text: '' }, { remoteImages: true, theme: light });
     expect(allowed).toContain('img-src data: cid: https: http:;');
   });
 
   it('escapes a text-only message, also when its HTML is empty', () => {
-    const doc = mailDocument({ html: null, text: '<script>alert(1)</script> & more' }, { remoteImages: false, dark: true });
+    const doc = mailDocument({ html: null, text: '<script>alert(1)</script> & more' }, { remoteImages: false, theme: dark });
     expect(doc).toContain('&lt;script&gt;alert(1)&lt;/script&gt; &amp; more');
     expect(doc).not.toContain('<script>');
-    expect(mailDocument({ html: '', text: 'Thanks, paid today.' }, { remoteImages: false, dark: false })).toContain('<pre class="oi-text">Thanks, paid today.</pre>');
+    expect(mailDocument({ html: '', text: 'Thanks, paid today.' }, { remoteImages: false, theme: light })).toContain('<pre class="oi-text">Thanks, paid today.</pre>');
+  });
+
+  it("uses the theme's colors, in light and dark", () => {
+    const day = mailDocument({ html: '<p>Hi</p>', text: '' }, { remoteImages: false, theme: light });
+    expect(day).toContain('background:#ffffff;color:#16161a');
+    expect(day).toContain('a{color:#4f46e5');
+    expect(day).toContain('color-scheme:light');
+    const night = mailDocument({ html: '<p>Hi</p>', text: '' }, { remoteImages: false, theme: dark });
+    expect(night).toContain('background:#111114;color:#f2f2f5');
+    expect(night).toContain('a{color:#7c7cf8');
+    expect(night).toContain('border-left:2px solid #2e2e36');
+    expect(night).toContain('color-scheme:dark');
+  });
+
+  it('keeps a color from ending the style block', () => {
+    const doc = mailDocument({ html: '<p>Hi</p>', text: '' }, { remoteImages: false, theme: { ...light, link: 'red}</style><script>alert(1)</script>' } });
+    expect(doc).not.toContain('<script>');
+    expect(doc.match(/<\/style>/g)).toHaveLength(1);
+  });
+
+  it('keeps wide images and tables inside the screen', () => {
+    const doc = mailDocument({ html: '<table width="900"><tr><td><img src="cid:wide" width="900"></td></tr></table>', text: '' }, { remoteImages: false, theme: light });
+    expect(doc).toContain('max-width:100%!important');
+    expect(doc).toContain('table{max-width:100%!important}');
+    expect(doc).toContain('<div class="oi-body"><table width="900">');
+  });
+
+  it('takes the page colors from the app theme', () => {
+    const t = { dark: true, surface: '#111114', text: '#f2f2f5', muted: '#a3a3af', primary: '#7c7cf8', borderStrong: '#2e2e36', surface2: '#1b1b20' } as Theme;
+    expect(mailTheme(t)).toEqual(dark);
   });
 
   it('spots remote images', () => {
