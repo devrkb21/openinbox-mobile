@@ -1,28 +1,64 @@
 // Writing a new message, a reply, a reply to all or a forward.
-import { useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { Redirect, router, Stack, useLocalSearchParams, usePreventRemove } from 'expo-router';
+import { useRef, useState, type ComponentRef } from 'react';
+import { ActivityIndicator, Keyboard, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
+import { Redirect, Stack, useLocalSearchParams, usePreventRemove } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as DocumentPicker from 'expo-document-picker';
 import { File as DeviceFile } from 'expo-file-system';
 import * as ImagePicker from 'expo-image-picker';
+import { AtSign, Check, ChevronDown, CircleAlert, Clock, FolderOpen, Images, Paperclip, SendHorizontal, TriangleAlert, X } from 'lucide-react-native';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ApiError, type InboxApi } from '@/api/client';
 import { ATTACHMENT_LIMITS } from '@/api/types';
 import { useAccounts } from '@/accounts/AccountProvider';
 import { AttachmentChips } from '@/components/AttachmentChips';
 import { Disconnected } from '@/components/Disconnected';
+import { FIELD_LABEL, FIELD_ROW, RecipientField } from '@/components/RecipientField';
 import { Sheet } from '@/components/Sheet';
 import { useToast } from '@/components/Toast';
-import { Button, Centered, ErrorText } from '@/components/ui';
 import { base64Size, bytesToBase64 } from '@/lib/base64';
-import { composeRequest, describeFile, draftFor, fitAttachments, hasChanges, TITLES, type Draft, type PendingFile } from '@/lib/compose';
+import {
+  commitRecipients,
+  composeRequest,
+  describeFile,
+  draftFor,
+  fitAttachments,
+  hasChanges,
+  recipientList,
+  recipientsFrom,
+  recipientString,
+  TITLES,
+  type ComposeMode,
+  type Draft,
+  type PendingFile,
+  type RecipientValue,
+} from '@/lib/compose';
 import { confirm } from '@/lib/confirm';
-import { isEmail, parseRecipients, randomKey } from '@/lib/format';
+import { isEmail, randomKey } from '@/lib/format';
 import { haptics } from '@/lib/haptics';
 import { laterOptions, type Later } from '@/lib/later';
 import { useTheme } from '@/lib/theme';
+import { AppBar, ErrorState, font, goBack, HIT, Icon, IconButton, motion, radius, Skeleton, space, Tap, Txt, type } from '@/ui';
+
+// An iPhone gets the cursor once the screen knows where it sits (see `settle` below); elsewhere
+// the field asks for it as it appears.
+const FOCUS_ON_MOUNT = Platform.OS !== 'ios';
+
+// Typed text is the body style one size up: easier to hit and to read back while writing.
+const TYPING = { fontFamily: font.regular, fontSize: 16, letterSpacing: type.body.letterSpacing } as const;
 
 export default function Compose() {
+  // This screen slides up as a sheet, which on an iPhone starts below the status bar. Its own
+  // provider measures the sheet, so the bar isn't padded for a status bar that isn't above it.
+  return (
+    <SafeAreaProvider>
+      <ComposeScreen />
+    </SafeAreaProvider>
+  );
+}
+
+function ComposeScreen() {
   const params = useLocalSearchParams<{ mode?: string; messageId?: string; replyTo?: string; threadId?: string }>();
   const { mode, messageId } = composeRequest(params);
   const { api, active, ready, disconnected } = useAccounts();
@@ -31,23 +67,17 @@ export default function Compose() {
   const original = useQuery({ queryKey: ['message', active?.id, messageId], queryFn: () => api!.message(messageId!), enabled: !!api && !!messageId });
   if (ready && !api) return <Redirect href="/welcome" />;
   if (disconnected) return <Disconnected />;
-  const title = <Stack.Screen options={{ title: TITLES[mode] }} />;
-  if (!ready || boxes.isLoading || (messageId && original.isLoading)) {
-    return (
-      <Centered>
-        {title}
-        <ActivityIndicator color={t.primary} />
-      </Centered>
-    );
-  }
+  if (!ready || boxes.isLoading || (messageId && original.isLoading)) return <ComposeSkeleton mode={mode} />;
   // Without the original there is nothing to answer or forward.
   if (messageId && !original.data) {
     return (
-      <Centered>
-        {title}
-        <ErrorText>{original.error instanceof ApiError ? original.error.message : "Couldn't load the message."}</ErrorText>
-        <Button title="Try again" kind="secondary" onPress={() => original.refetch()} />
-      </Centered>
+      <View style={{ flex: 1, backgroundColor: t.surface }}>
+        <Stack.Screen options={{ title: TITLES[mode] }} />
+        <AppBar back="close" title={TITLES[mode]} />
+        <View style={{ flex: 1, justifyContent: 'center' }}>
+          <ErrorState message={original.error instanceof ApiError ? original.error.message : "Couldn't load the message."} onRetry={() => void original.refetch()} />
+        </View>
+      </View>
     );
   }
   const senders = (boxes.data ?? []).filter((b) => b.canSend).flatMap((b) => b.addresses);
@@ -59,13 +89,20 @@ function ComposeForm({ senders, draft, threadId }: { senders: string[]; draft: D
   const qc = useQueryClient();
   const toast = useToast();
   const t = useTheme();
+  const insets = useSafeAreaInsets();
   // What the screen opened with, kept as it was: leaving asks first only if something changed.
-  const [start] = useState(draft);
+  // Its recipients are spelled the way the chips spell them, so untouched chips don't count.
+  const [start] = useState(() => ({
+    ...draft,
+    to: recipientString(recipientsFrom(draft.to)),
+    cc: recipientString(recipientsFrom(draft.cc)),
+    bcc: recipientString(recipientsFrom(draft.bcc)),
+  }));
   const [from, setFrom] = useState(draft.from);
-  const [to, setTo] = useState(draft.to);
-  const [cc, setCc] = useState(draft.cc);
-  const [bcc, setBcc] = useState(draft.bcc);
-  const [copies, setCopies] = useState(!!(draft.cc || draft.bcc));
+  const [to, setTo] = useState(() => recipientsFrom(draft.to));
+  const [cc, setCc] = useState(() => recipientsFrom(draft.cc));
+  const [bcc, setBcc] = useState(() => recipientsFrom(draft.bcc));
+  const [copies, setCopies] = useState(false);
   const [subject, setSubject] = useState(draft.subject);
   const [body, setBody] = useState(draft.body);
   const [attachments, setAttachments] = useState(draft.attachments);
@@ -73,13 +110,34 @@ function ComposeForm({ senders, draft, threadId }: { senders: string[]; draft: D
   const [notice, setNotice] = useState(draft.notice);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [attaching, setAttaching] = useState(false);
-  const [later, setLater] = useState<Later[] | null>(null);
+  const [sheet, setSheet] = useState<'from' | 'attach' | 'later' | null>(null);
+  // The times offered, worked out when the sheet opens. Kept after it closes so it slides away full.
+  const [times, setTimes] = useState<Later[]>([]);
+  // The time picked under Send later. Send then schedules for it.
+  const [sendAt, setSendAt] = useState<Later | null>(null);
   const [leaving, setLeaving] = useState(false);
   // One key per message, so tapping Send again after a lost answer doesn't send twice.
   const [key, setKey] = useState(randomKey);
+  // A reply or a forward opens with the cursor above the quoted text, not after it.
+  const [caret, setCaret] = useState<{ start: number; end: number } | undefined>(draft.body ? { start: 0, end: 0 } : undefined);
+  const [scrolled, setScrolled] = useState(false);
+  // How far down the screen starts, for the keyboard: a sheet on an iPhone doesn't start at the top.
+  const [top, setTop] = useState(0);
+  const frame = useRef<ComponentRef<typeof View>>(null);
+  const focused = useRef(false);
+  const toInput = useRef<ComponentRef<typeof TextInput>>(null);
+  const subjectInput = useRef<ComponentRef<typeof TextInput>>(null);
+  const bodyInput = useRef<ComponentRef<typeof TextInput>>(null);
 
-  const changed = !leaving && hasChanges(start, { to, cc, bcc, subject, body, attachments });
+  const title = TITLES[start.mode];
+  const replying = start.mode === 'reply' || start.mode === 'replyAll';
+  const filled = (v: RecipientValue) => v.chips.length > 0 || !!v.text.trim();
+  // Cc and Bcc can't be folded away while they hold someone the message would still go to.
+  const copiesFilled = filled(cc) || filled(bcc);
+  const showCopies = copies || copiesFilled;
+  const canSend = filled(to);
+
+  const changed = !leaving && hasChanges(start, { to: recipientString(to), cc: recipientString(cc), bcc: recipientString(bcc), subject, body, attachments });
   const allowLeave = usePreventRemove(changed, ({ repeat }) => {
     void confirm('Discard this message?', "What you've written will be lost.", 'Discard', true).then((ok) => {
       if (!ok) return;
@@ -88,32 +146,39 @@ function ComposeForm({ senders, draft, threadId }: { senders: string[]; draft: D
     });
   });
 
-  // The header's Cancel asks itself: the web build doesn't report a blocked back to the hook above,
+  // The bar's X asks itself: the web build doesn't report a blocked back to the hook above,
   // which still covers the phone's back button and swipe-back.
   const cancel = async () => {
     if (changed && !(await confirm('Discard this message?', "What you've written will be lost.", 'Discard', true))) return;
     setLeaving(true);
     allowLeave();
-    if (router.canGoBack()) router.back();
-    else router.replace('/inbox');
+    goBack();
   };
 
-  const check = () => {
-    setError('');
-    const recipients = parseRecipients(to);
-    const ccs = parseRecipients(cc);
-    const bccs = parseRecipients(bcc);
+  const check = (fields: { to: RecipientValue; cc: RecipientValue; bcc: RecipientValue }) => {
+    const recipients = recipientList(fields.to);
+    const ccs = recipientList(fields.cc);
+    const bccs = recipientList(fields.bcc);
     const bad = [...recipients, ...ccs, ...bccs].find((r) => !isEmail(r.address));
-    if (!recipients.length) setError('Add at least one recipient.');
-    else if (bad) setError(`${bad.address} is not an email address.`);
-    else if (!from) setError('None of your mailboxes can send.');
-    else return { recipients, ccs, bccs };
-    return null;
+    const problem = !recipients.length ? 'Add at least one recipient.' : bad ? `${bad.address || bad.name || 'One recipient'} is not an email address.` : !from ? 'None of your mailboxes can send.' : '';
+    setError(problem);
+    return problem ? null : { recipients, ccs, bccs };
   };
 
-  const send = async (at?: Later) => {
-    const r = check();
-    if (!r || !api) return;
+  const send = async () => {
+    if (busy || !api) return;
+    // An address still being typed counts, and becomes a chip so it can be seen and checked.
+    const fields = { to: commitRecipients(to), cc: commitRecipients(cc), bcc: commitRecipients(bcc) };
+    setTo(fields.to);
+    setCc(fields.cc);
+    setBcc(fields.bcc);
+    const r = check(fields);
+    if (!r) return haptics.warning();
+    if (sendAt && sendAt.at <= Date.now()) {
+      setSendAt(null);
+      setError(`${sendAt.detail} has passed. Pick another time, or send now.`);
+      return haptics.warning();
+    }
     setBusy(true);
     try {
       const contents = await Promise.all(attachments.map((f) => readFile(api, f)));
@@ -129,7 +194,7 @@ function ComposeForm({ senders, draft, threadId }: { senders: string[]; draft: D
           subject,
           text: body,
           inReplyTo: start.inReplyTo,
-          sendAt: at?.at,
+          sendAt: sendAt?.at,
           attachments: contents.length ? attachments.map((f, i) => ({ filename: f.filename, contentType: f.contentType, content: contents[i] })) : undefined,
         },
         key,
@@ -143,13 +208,13 @@ function ComposeForm({ senders, draft, threadId }: { senders: string[]; draft: D
       qc.invalidateQueries({ queryKey: ['threads'] });
       if (threadId) qc.invalidateQueries({ queryKey: ['thread', active?.id, Number(threadId)] });
       haptics.success();
-      toast.show(result.status === 'scheduled' && at ? `Scheduled for ${at.detail}` : 'Sent');
+      toast.show(result.status === 'scheduled' && sendAt ? `Scheduled for ${sendAt.detail}` : 'Sent');
       setLeaving(true);
       allowLeave();
-      if (router.canGoBack()) router.back();
-      else router.replace('/inbox');
+      goBack();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
+      haptics.warning();
     } finally {
       setBusy(false);
     }
@@ -195,85 +260,285 @@ function ComposeForm({ senders, draft, threadId }: { senders: string[]; draft: D
     setNotice('');
   };
 
-  const input = [styles.input, { color: t.text, borderColor: t.border }];
-  const recipientInput = { style: input, autoCapitalize: 'none', autoCorrect: false, keyboardType: 'email-address', placeholderTextColor: t.faint } as const;
+  // On an iPhone the keyboard is kept clear of the text by how far down the screen starts, so
+  // that is measured first and the cursor placed after: the keyboard then rises to the right height.
+  const settle = () => {
+    if (Platform.OS !== 'ios') return;
+    frame.current?.measureInWindow((_x, y) => {
+      setTop(y);
+      if (focused.current) return;
+      focused.current = true;
+      setTimeout(() => (replying ? bodyInput : toInput).current?.focus(), 0);
+    });
+  };
+
+  // The keyboard goes first, or the sheet would come up behind it.
+  const open = (which: 'from' | 'attach' | 'later') => {
+    Keyboard.dismiss();
+    if (which === 'later') setTimes(laterOptions());
+    setSheet(which);
+  };
+  const close = () => setSheet(null);
+
+  const line = <View style={[styles.line, { backgroundColor: t.border }]} />;
+  const choosesFrom = senders.length > 1;
+  const fromRow = (
+    <View style={styles.row}>
+      <View style={styles.label}>
+        <Txt variant="callout" color={t.muted}>
+          From
+        </Txt>
+      </View>
+      <Txt variant="body" color={from ? t.text : t.faint} numberOfLines={1} style={{ flex: 1 }}>
+        {from || 'No mailbox can send'}
+      </Txt>
+      {choosesFrom ? (
+        <View style={styles.end}>
+          <Icon icon={ChevronDown} size={18} color={t.faint} />
+        </View>
+      ) : (
+        <View style={{ width: space.md }} />
+      )}
+    </View>
+  );
+
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: t.surface }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <Stack.Screen
-        options={{
-          title: TITLES[start.mode],
-          headerLeft: () => (
-            <Pressable accessibilityRole="button" accessibilityLabel="Cancel" onPress={() => void cancel()} hitSlop={10} style={{ paddingRight: 12 }}>
-              <Text style={{ color: t.primary, fontSize: 16 }}>Cancel</Text>
-            </Pressable>
-          ),
-        }}
-      />
-      <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
-        <View style={[styles.row, { borderColor: t.border }]}>
-          <Text style={[styles.label, { color: t.muted }]}>From</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
-            {senders.map((s) => (
-              <Pressable key={s} onPress={() => setFrom(s)} style={[styles.sender, { backgroundColor: s === from ? t.primary : t.surface2 }]} accessibilityRole="radio" accessibilityLabel={`From ${s}`} accessibilityState={{ checked: s === from }}>
-                <Text style={{ color: s === from ? t.primaryText : t.text, fontSize: 13 }}>{s}</Text>
-              </Pressable>
-            ))}
-          </ScrollView>
-        </View>
-        <View style={[styles.row, { borderColor: t.border }]}>
-          <Text style={[styles.label, { color: t.muted }]}>To</Text>
-          <TextInput {...recipientInput} value={to} onChangeText={setTo} placeholder="name@example.com" accessibilityLabel="To" />
-          {!copies && (
-            <Pressable onPress={() => setCopies(true)} hitSlop={8} accessibilityRole="button" accessibilityLabel="Add Cc or Bcc">
-              <Text style={{ color: t.primary, fontSize: 14, fontWeight: '500' }}>Cc/Bcc</Text>
-            </Pressable>
+    <View ref={frame} style={{ flex: 1, backgroundColor: t.surface }} onLayout={settle}>
+      <Stack.Screen options={{ title }} />
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={top}>
+        <AppBar
+          back="close"
+          onBack={() => void cancel()}
+          title={title}
+          border={scrolled}
+          right={
+            <>
+              <IconButton icon={Paperclip} label="Attach files" onPress={() => open('attach')} disabled={busy} />
+              <IconButton icon={Clock} label={sendAt ? `Send later, ${sendAt.detail}` : 'Send later'} onPress={() => open('later')} disabled={busy} color={sendAt ? t.primary : undefined} />
+              <SendButton label={sendAt ? `Schedule for ${sendAt.detail}` : 'Send'} busy={busy} disabled={!canSend} onPress={() => void send()} />
+            </>
+          }
+        />
+        {error ? <Banner tone="danger" text={error} onClose={() => setError('')} /> : null}
+        {notice ? <Banner tone="warning" text={notice} onClose={() => setNotice('')} /> : null}
+        <ScrollView
+          contentContainerStyle={styles.page}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'none'}
+          scrollEventThrottle={32}
+          onScroll={(e) => setScrolled(e.nativeEvent.contentOffset.y > 2)}
+        >
+          {choosesFrom ? (
+            <Tap accessibilityRole="button" accessibilityLabel={`From ${from}`} accessibilityHint="Chooses the address to send from" onPress={() => open('from')} scale={1} highlight={t.surface2}>
+              {fromRow}
+            </Tap>
+          ) : (
+            fromRow
           )}
-        </View>
-        {copies && (
-          <>
-            <View style={[styles.row, { borderColor: t.border }]}>
-              <Text style={[styles.label, { color: t.muted }]}>Cc</Text>
-              <TextInput {...recipientInput} value={cc} onChangeText={setCc} accessibilityLabel="Cc" />
-            </View>
-            <View style={[styles.row, { borderColor: t.border }]}>
-              <Text style={[styles.label, { color: t.muted }]}>Bcc</Text>
-              <TextInput {...recipientInput} value={bcc} onChangeText={setBcc} accessibilityLabel="Bcc" />
-            </View>
-          </>
-        )}
-        <View style={[styles.row, { borderColor: t.border }]}>
-          <TextInput value={subject} onChangeText={setSubject} style={[input, { fontWeight: '600' }]} placeholder="Subject" placeholderTextColor={t.faint} accessibilityLabel="Subject" />
-          <Pressable onPress={() => setAttaching(true)} disabled={busy} hitSlop={8} accessibilityRole="button" accessibilityLabel="Attach files">
-            <Text style={{ color: t.primary, fontSize: 14, fontWeight: '500', opacity: busy ? 0.5 : 1 }}>Attach</Text>
-          </Pressable>
-        </View>
-        <AttachmentChips files={attachments} onRemove={remove} disabled={busy} />
-        <ErrorText>{notice}</ErrorText>
-        <TextInput value={body} onChangeText={setBody} style={[styles.body, { color: t.text }]} multiline textAlignVertical="top" placeholder="Message" placeholderTextColor={t.faint} accessibilityLabel="Message" />
-        <ErrorText>{error}</ErrorText>
-        <View style={styles.actions}>
-          <Button
-            title="Send later"
-            kind="secondary"
-            onPress={() => {
-              if (check()) setLater(laterOptions());
-            }}
-            disabled={busy || !to.trim()}
+          {line}
+          <RecipientField
+            label="To"
+            value={to}
+            onChange={setTo}
+            inputRef={toInput}
+            autoFocus={FOCUS_ON_MOUNT && !replying}
+            onNext={() => subjectInput.current?.focus()}
+            right={copiesFilled ? null : <CopiesToggle open={showCopies} onPress={() => setCopies((on) => !on)} />}
           />
-          <Button title="Send" onPress={() => void send()} loading={busy} disabled={!to.trim()} style={{ flex: 1 }} />
-        </View>
-      </ScrollView>
+          {line}
+          {showCopies ? (
+            <Animated.View entering={FadeIn.duration(motion.fast)}>
+              <RecipientField label="Cc" value={cc} onChange={setCc} onNext={() => subjectInput.current?.focus()} />
+              {line}
+              <RecipientField label="Bcc" value={bcc} onChange={setBcc} onNext={() => subjectInput.current?.focus()} />
+              {line}
+            </Animated.View>
+          ) : null}
+          <TextInput
+            ref={subjectInput}
+            value={subject}
+            onChangeText={setSubject}
+            placeholder="Subject"
+            placeholderTextColor={t.faint}
+            selectionColor={t.primary}
+            cursorColor={t.primary}
+            returnKeyType="next"
+            submitBehavior="submit"
+            onSubmitEditing={() => bodyInput.current?.focus()}
+            accessibilityLabel="Subject"
+            style={[styles.subject, TYPING, { color: t.text, fontFamily: subject ? font.semibold : font.regular }]}
+          />
+          {line}
+          <AttachmentChips files={attachments} onRemove={remove} disabled={busy} />
+          {sendAt ? (
+            <Animated.View entering={FadeIn.duration(motion.fast)} exiting={FadeOut.duration(motion.fast)} style={[styles.scheduled, { backgroundColor: t.primarySoft }]}>
+              <Tap accessibilityRole="button" accessibilityLabel={`Sends ${sendAt.detail}`} accessibilityHint="Chooses another time" onPress={() => open('later')} disabled={busy} scale={0.98} style={styles.scheduledText}>
+                <Icon icon={Clock} size={16} color={t.primarySoftText} />
+                <Txt variant="callout" weight="medium" color={t.primarySoftText} numberOfLines={1} style={{ flexShrink: 1 }}>
+                  Sends {sendAt.detail}
+                </Txt>
+              </Tap>
+              <Tap accessibilityRole="button" accessibilityLabel="Send now instead" onPress={() => setSendAt(null)} disabled={busy} hitSlop={6} scale={0.88} style={styles.small}>
+                <Icon icon={X} size={16} color={t.primarySoftText} strokeWidth={2} />
+              </Tap>
+            </Animated.View>
+          ) : null}
+          <TextInput
+            ref={bodyInput}
+            value={body}
+            onChangeText={(text) => {
+              setBody(text);
+              setCaret(undefined);
+            }}
+            // Once the cursor has been put above the quote, it is the writer's to move.
+            selection={caret}
+            onSelectionChange={() => setCaret(undefined)}
+            autoFocus={FOCUS_ON_MOUNT && replying}
+            multiline
+            // The page scrolls, not the text inside its box, so the message grows with what's written.
+            scrollEnabled={false}
+            textAlignVertical="top"
+            placeholder="Write your message"
+            placeholderTextColor={t.faint}
+            selectionColor={t.primary}
+            cursorColor={t.primary}
+            accessibilityLabel="Message"
+            style={[styles.body, TYPING, { color: t.text, paddingBottom: insets.bottom + space.xxl }]}
+          />
+        </ScrollView>
+      </KeyboardAvoidingView>
       <Sheet
-        visible={attaching}
-        onClose={() => setAttaching(false)}
+        visible={sheet === 'from'}
+        onClose={close}
+        title="Send from"
+        options={senders.map((s) => ({
+          label: s,
+          icon: s === from ? Check : AtSign,
+          onPress: () => {
+            haptics.select();
+            setFrom(s);
+          },
+        }))}
+      />
+      <Sheet
+        visible={sheet === 'attach'}
+        onClose={close}
         title="Attach"
         options={[
-          { label: 'Photos', detail: 'Photos and videos from your library', onPress: () => afterSheet(pickPhotos) },
-          { label: 'Files', onPress: () => afterSheet(pickFiles) },
+          { label: 'Photos', detail: 'Photos and videos from your library', icon: Images, onPress: () => afterSheet(pickPhotos) },
+          { label: 'Files', detail: 'Documents and anything else on this phone', icon: FolderOpen, onPress: () => afterSheet(pickFiles) },
         ]}
       />
-      <Sheet visible={!!later} onClose={() => setLater(null)} title="Send later" options={(later ?? []).map((o) => ({ label: o.label, detail: o.detail, onPress: () => void send(o) }))} />
-    </KeyboardAvoidingView>
+      <Sheet
+        visible={sheet === 'later'}
+        onClose={close}
+        title="Send later"
+        options={times.map((o) => ({
+          label: o.label,
+          detail: o.detail,
+          icon: Clock,
+          onPress: () => {
+            haptics.select();
+            setSendAt(o);
+          },
+        }))}
+      />
+    </View>
+  );
+}
+
+// The one filled button of the screen. It shows a spinner while the message goes out.
+function SendButton({ label, busy, disabled, onPress }: { label: string; busy: boolean; disabled: boolean; onPress: () => void }) {
+  const t = useTheme();
+  return (
+    <Tap
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled: disabled || busy, busy }}
+      onPress={() => {
+        if (busy) return;
+        haptics.tap();
+        onPress();
+      }}
+      disabled={disabled}
+      hitSlop={4}
+      scale={busy ? 1 : 0.92}
+      style={[styles.send, { backgroundColor: t.primary }]}
+    >
+      {busy ? <ActivityIndicator size="small" color={t.primaryText} /> : <Icon icon={SendHorizontal} size={19} color={t.primaryText} strokeWidth={2} />}
+    </Tap>
+  );
+}
+
+// The arrow at the end of To that shows Cc and Bcc. It turns over while they're open.
+function CopiesToggle({ open, onPress }: { open: boolean; onPress: () => void }) {
+  const t = useTheme();
+  return (
+    <Tap accessibilityRole="button" accessibilityLabel={open ? 'Hide Cc and Bcc' : 'Show Cc and Bcc'} accessibilityState={{ expanded: open }} onPress={onPress} scale={0.88} style={styles.end}>
+      <Animated.View style={{ transform: [{ rotate: open ? '180deg' : '0deg' }], transitionProperty: 'transform', transitionDuration: motion.fast, transitionTimingFunction: 'ease-out' }}>
+        <Icon icon={ChevronDown} size={20} color={t.muted} />
+      </Animated.View>
+    </Tap>
+  );
+}
+
+// A slim row under the bar: red for what stopped the message, amber for a file left out.
+function Banner({ tone, text, onClose }: { tone: 'danger' | 'warning'; text: string; onClose: () => void }) {
+  const t = useTheme();
+  const color = tone === 'danger' ? t.danger : t.warning;
+  return (
+    <Animated.View
+      entering={FadeIn.duration(motion.fast)}
+      exiting={FadeOut.duration(motion.fast)}
+      accessibilityRole="alert"
+      accessibilityLiveRegion="polite"
+      style={[styles.banner, { backgroundColor: tone === 'danger' ? t.dangerSoft : t.warningSoft }]}
+    >
+      <View style={styles.bannerIcon}>
+        <Icon icon={tone === 'danger' ? CircleAlert : TriangleAlert} size={17} color={color} />
+      </View>
+      <Txt variant="callout" style={styles.bannerText}>
+        {text}
+      </Txt>
+      <Tap accessibilityRole="button" accessibilityLabel="Dismiss" onPress={onClose} hitSlop={6} scale={0.88} style={styles.small}>
+        <Icon icon={X} size={16} color={color} strokeWidth={2} />
+      </Tap>
+    </Animated.View>
+  );
+}
+
+// The shape of the form while the message being answered or forwarded loads.
+function ComposeSkeleton({ mode }: { mode: ComposeMode }) {
+  const t = useTheme();
+  const line = <View style={[styles.line, { backgroundColor: t.border }]} />;
+  return (
+    <View style={{ flex: 1, backgroundColor: t.surface }} accessibilityLabel="Loading">
+      <Stack.Screen options={{ title: TITLES[mode] }} />
+      <AppBar back="close" title={TITLES[mode]} />
+      <View style={styles.page}>
+        {(['46%', '58%'] as const).map((width) => (
+          <View key={width}>
+            <View style={styles.row}>
+              <View style={styles.label}>
+                <Skeleton width={30} />
+              </View>
+              <Skeleton width={width} height={14} />
+            </View>
+            {line}
+          </View>
+        ))}
+        <View style={styles.row}>
+          <Skeleton width="64%" height={16} />
+        </View>
+        {line}
+        <View style={{ padding: space.lg, gap: space.md }}>
+          <Skeleton width="92%" />
+          <Skeleton width="78%" />
+          <Skeleton width="86%" />
+          <Skeleton width="40%" />
+        </View>
+      </View>
+    </View>
   );
 }
 
@@ -312,11 +577,22 @@ async function readFile(api: InboxApi, f: PendingFile): Promise<string> {
 }
 
 const styles = StyleSheet.create({
-  page: { padding: 16, gap: 4, maxWidth: 720, width: '100%', alignSelf: 'center' },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 10, borderBottomWidth: StyleSheet.hairlineWidth, minHeight: 48 },
-  label: { width: 40, fontSize: 14 },
-  input: { flex: 1, fontSize: 15, minHeight: 44 },
-  sender: { paddingHorizontal: 10, height: 30, borderRadius: 15, justifyContent: 'center' },
-  body: { minHeight: 240, fontSize: 15, lineHeight: 22, paddingVertical: 12 },
-  actions: { flexDirection: 'row', gap: 10 },
+  // At least as tall as the screen, so the message's box reaches the bottom and a tap anywhere
+  // under the fields starts writing.
+  page: { flexGrow: 1, maxWidth: 720, width: '100%', alignSelf: 'center' },
+  row: { flexDirection: 'row', alignItems: 'center', minHeight: FIELD_ROW, paddingLeft: space.lg, paddingRight: space.xs },
+  label: { width: FIELD_LABEL },
+  // Hairlines start at the text, as in the lists of mail.
+  line: { height: StyleSheet.hairlineWidth, marginLeft: space.lg },
+  end: { width: HIT, height: HIT, alignItems: 'center', justifyContent: 'center' },
+  subject: { minHeight: FIELD_ROW, paddingHorizontal: space.lg, paddingVertical: 0 },
+  body: { flexGrow: 1, minHeight: 220, paddingHorizontal: space.lg, paddingTop: space.lg, lineHeight: 24 },
+  send: { width: 40, height: 40, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', marginLeft: space.xs, marginRight: space.sm },
+  scheduled: { flexDirection: 'row', alignItems: 'center', minHeight: 40, marginHorizontal: space.lg, marginTop: space.md, paddingLeft: space.md, paddingRight: space.xs, borderRadius: radius.md },
+  scheduledText: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 40 },
+  small: { width: 32, height: 32, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
+  banner: { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm, paddingLeft: space.lg, paddingRight: space.sm, paddingVertical: space.xs },
+  // Lined up with the first line of the text beside it.
+  bannerIcon: { height: 32, justifyContent: 'center' },
+  bannerText: { flex: 1, paddingVertical: 6 },
 });

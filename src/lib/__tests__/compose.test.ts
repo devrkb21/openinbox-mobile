@@ -1,6 +1,27 @@
 import type { Address, Attachment, Message } from '@/api/types';
-import { composeRequest, describeFile, draftFor, fitAttachments, forwardSubject, hasChanges, recipientText, type PendingFile } from '../compose';
-import { fullDate } from '../format';
+import {
+  attachmentSummary,
+  commitRecipients,
+  composeRequest,
+  describeFile,
+  draftFor,
+  editRecipient,
+  fileLook,
+  fitAttachments,
+  forwardSubject,
+  hasChanges,
+  recipientLabel,
+  recipientList,
+  recipientsFrom,
+  recipientString,
+  recipientText,
+  removeLastRecipient,
+  removeRecipient,
+  typeRecipients,
+  type PendingFile,
+  type RecipientValue,
+} from '../compose';
+import { fullDate, parseRecipients } from '../format';
 
 const ann: Address = { name: 'Ann', address: 'ann@x.test' };
 const bob: Address = { name: '', address: 'bob@x.test' };
@@ -184,5 +205,108 @@ describe('describeFile', () => {
   });
   it('names a JPEG copy of a HEIC photo .jpg', () => {
     expect(describeFile({ name: 'IMG_0001.HEIC', uri: 'file:///x.jpg', mimeType: 'image/jpeg' })).toEqual({ filename: 'IMG_0001.jpg', contentType: 'image/jpeg' });
+  });
+});
+
+describe('recipient chips', () => {
+  const none: RecipientValue = { chips: [], text: '' };
+  const addresses = (v: RecipientValue) => v.chips.map((a) => a.address);
+
+  it("turns a draft's recipients into chips, and back into the same text", () => {
+    const text = 'Ann <ann@x.test>, bob@x.test';
+    const v = recipientsFrom(text);
+    expect(v).toEqual({ chips: [ann, bob], text: '' });
+    expect(recipientString(v)).toBe(text);
+    expect(recipientList(v)).toEqual(parseRecipients(text));
+    expect(recipientsFrom('')).toEqual(none);
+  });
+
+  it('keeps what is typed as text until it is finished', () => {
+    expect(typeRecipients(none, 'ann@x.te')).toEqual({ chips: [], text: 'ann@x.te' });
+    expect(typeRecipients(none, 'Ann ')).toEqual({ chips: [], text: 'Ann ' });
+    expect(typeRecipients(none, 'Ann Lee <ann@x.te')).toEqual({ chips: [], text: 'Ann Lee <ann@x.te' });
+  });
+
+  it('finishes a recipient on a comma, a semicolon or a new line', () => {
+    expect(typeRecipients(none, 'ann@x.test,')).toEqual({ chips: [{ name: '', address: 'ann@x.test' }], text: '' });
+    expect(typeRecipients(none, 'ann@x.test;bo')).toEqual({ chips: [{ name: '', address: 'ann@x.test' }], text: 'bo' });
+    expect(typeRecipients({ chips: [bob], text: '' }, 'Ann <ann@x.test>\n')).toEqual({ chips: [bob, ann], text: '' });
+  });
+
+  it('finishes a whole address on a space, with or without a name', () => {
+    expect(typeRecipients(none, 'ann@x.test ')).toEqual({ chips: [{ name: '', address: 'ann@x.test' }], text: '' });
+    expect(typeRecipients(none, 'Ann Lee <ann@x.test> ')).toEqual({ chips: [{ name: 'Ann Lee', address: 'ann@x.test' }], text: '' });
+  });
+
+  it('takes several pasted addresses at once', () => {
+    expect(addresses(typeRecipients(none, 'ann@x.test, bob@x.test; carl@x.test,'))).toEqual(['ann@x.test', 'bob@x.test', 'carl@x.test']);
+    expect(addresses(commitRecipients({ chips: [], text: 'ann@x.test bob@x.test' }))).toEqual(['ann@x.test', 'bob@x.test']);
+  });
+
+  it('makes a chip of anything on Enter or blur, so a wrong address shows', () => {
+    expect(commitRecipients({ chips: [ann], text: ' nobody ' })).toEqual({ chips: [ann, { name: '', address: 'nobody' }], text: '' });
+    expect(commitRecipients({ chips: [ann], text: '  ' })).toEqual({ chips: [ann], text: '' });
+    const untouched = { chips: [ann], text: '' };
+    expect(commitRecipients(untouched)).toBe(untouched);
+  });
+
+  it('adds an address once, whatever its case', () => {
+    expect(typeRecipients({ chips: [ann], text: '' }, 'ANN@x.test,')).toEqual({ chips: [ann], text: '' });
+    expect(addresses(recipientsFrom('bob@x.test, Bob <BOB@x.test>'))).toEqual(['bob@x.test']);
+  });
+
+  it('removes a chip, and the last one on Backspace in an empty input', () => {
+    const v = { chips: [ann, bob, carl], text: '' };
+    expect(removeRecipient(v, 1).chips).toEqual([ann, carl]);
+    expect(removeLastRecipient(v).chips).toEqual([ann, bob]);
+    const typing = { chips: [ann], text: 'b' };
+    expect(removeLastRecipient(typing)).toBe(typing);
+    expect(removeLastRecipient(none)).toBe(none);
+  });
+
+  it('puts a chip back in the input to correct it, finishing what was typed', () => {
+    expect(editRecipient({ chips: [ann, { name: '', address: 'bob@x' }], text: 'carl@x.test' }, 1)).toEqual({ chips: [ann, { name: '', address: 'carl@x.test' }], text: 'bob@x' });
+    expect(editRecipient({ chips: [ann], text: '' }, 0)).toEqual({ chips: [], text: 'Ann <ann@x.test>' });
+  });
+
+  it('sends the chips and what is still being typed', () => {
+    const v = { chips: [ann, { name: 'Doe, Jane', address: 'jane@x.test' }], text: ' bob@x.test ' };
+    expect(recipientString(v)).toBe('Ann <ann@x.test>, jane@x.test, bob@x.test');
+    expect(recipientList(v)).toEqual([ann, { name: '', address: 'jane@x.test' }, bob]);
+    expect(recipientList(none)).toEqual([]);
+  });
+
+  it('labels a chip with the name, or the address without one', () => {
+    expect(recipientLabel(ann)).toBe('Ann');
+    expect(recipientLabel(bob)).toBe('bob@x.test');
+  });
+
+  it("doesn't count a draft turned into chips as a change", () => {
+    const start = draftFor('replyAll', message({ to: [me, bob], cc: [carl] }), senders);
+    const now = { ...start, to: recipientString(recipientsFrom(start.to)), cc: recipientString(recipientsFrom(start.cc)) };
+    expect(hasChanges(start, now)).toBe(false);
+    expect(hasChanges(start, { ...now, to: recipientString(typeRecipients(recipientsFrom(start.to), 'x')) })).toBe(true);
+  });
+});
+
+describe('attachments row', () => {
+  it('counts the files and adds up their sizes', () => {
+    expect(attachmentSummary([file('a.pdf', 340 * 1024)])).toBe('1 attachment · 340 KB');
+    expect(attachmentSummary([file('a.pdf', 3 * MB), file('b.pdf', 1.2 * MB)])).toBe('2 attachments · 4.2 MB');
+    expect(attachmentSummary([file('a.pdf', 0), file('b.pdf', 0)])).toBe('2 attachments');
+  });
+
+  it('picks a picture for a file from its type, else its name', () => {
+    expect(fileLook('IMG_1.jpg', 'image/jpeg')).toBe('image');
+    expect(fileLook('clip', 'video/quicktime')).toBe('video');
+    expect(fileLook('memo.m4a', 'audio/mp4')).toBe('audio');
+    expect(fileLook('invoice.pdf', 'application/octet-stream')).toBe('pdf');
+    expect(fileLook('invoice', 'application/pdf')).toBe('pdf');
+    expect(fileLook('rows.csv', 'text/csv')).toBe('sheet');
+    expect(fileLook('book.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')).toBe('sheet');
+    expect(fileLook('all.zip', 'application/zip')).toBe('archive');
+    expect(fileLook('notes', 'text/plain; charset=utf-8')).toBe('text');
+    expect(fileLook('letter.docx', 'application/octet-stream')).toBe('text');
+    expect(fileLook('thing', 'application/octet-stream')).toBe('file');
   });
 });

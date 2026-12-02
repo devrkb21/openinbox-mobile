@@ -2,7 +2,7 @@
 // the checks on what gets attached. Kept apart from the screen so it can be tested.
 import { ATTACHMENT_LIMITS, type Address, type Attachment, type Message } from '@/api/types';
 import { fileSize } from './base64';
-import { fullDate, quote, replySubject } from './format';
+import { fullDate, isEmail, parseRecipients, quote, replySubject } from './format';
 
 export type ComposeMode = 'new' | 'reply' | 'replyAll' | 'forward';
 
@@ -50,6 +50,89 @@ const lower = (s: string) => s.trim().toLowerCase();
 // that parseRecipients would split on.
 export function recipientText(list: Address[]): string {
   return list.map((a) => (a.name?.trim() && !/[,;<>"\n]/.test(a.name) ? `${a.name.trim()} <${a.address}>` : a.address)).join(', ');
+}
+
+// A To, Cc or Bcc field while it is filled in: the finished recipients, shown as chips, and what
+// is still being typed after them.
+export interface RecipientValue {
+  chips: Address[];
+  text: string;
+}
+
+// One piece of a field, between commas, as recipients. Usually one; several when addresses were
+// pasted with only spaces between them.
+function pieces(part: string): Address[] {
+  const s = part.trim();
+  if (!s) return [];
+  const words = s.split(/\s+/);
+  if (words.length > 1 && words.every(isEmail)) return words.map((address) => ({ name: '', address }));
+  return parseRecipients(s);
+}
+
+// Adds recipients to a field's chips, once each.
+function addChips(chips: Address[], added: Address[]): Address[] {
+  const seen = new Set(chips.map((a) => lower(a.address)));
+  const fresh = added.filter((a) => {
+    const key = lower(a.address);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  return fresh.length ? [...chips, ...fresh] : chips;
+}
+
+// A draft's "Ann <ann@example.net>, bob@example.net" as chips.
+export function recipientsFrom(text: string): RecipientValue {
+  return { chips: addChips([], parseRecipients(text)), text: '' };
+}
+
+// The field after its input changed to `text`. A comma, semicolon or new line finishes what is
+// before it, and so does a space after a whole address. A space inside a name doesn't.
+export function typeRecipients(value: RecipientValue, text: string): RecipientValue {
+  const parts = text.split(/[,;\n]/);
+  const rest = parts.pop() ?? '';
+  const chips = addChips(value.chips, parts.flatMap(pieces));
+  const last = pieces(rest);
+  if (/\s$/.test(rest) && last.length && last.every((a) => isEmail(a.address))) return { chips: addChips(chips, last), text: '' };
+  return { chips, text: rest.trimStart() };
+}
+
+// Enter, or leaving the field: what was typed becomes a chip, right or wrong.
+export function commitRecipients(value: RecipientValue): RecipientValue {
+  if (!value.text.trim()) return value.text ? { chips: value.chips, text: '' } : value;
+  return { chips: addChips(value.chips, value.text.split(/[,;\n]/).flatMap(pieces)), text: '' };
+}
+
+export function removeRecipient(value: RecipientValue, index: number): RecipientValue {
+  return { chips: value.chips.filter((_, i) => i !== index), text: value.text };
+}
+
+// Backspace in an empty input takes the last chip off.
+export function removeLastRecipient(value: RecipientValue): RecipientValue {
+  return value.text || !value.chips.length ? value : removeRecipient(value, value.chips.length - 1);
+}
+
+// Puts a chip back in the input to be corrected. What was being typed is finished first.
+export function editRecipient(value: RecipientValue, index: number): RecipientValue {
+  const chip = value.chips[index];
+  if (!chip) return value;
+  const done = commitRecipients(removeRecipient(value, index));
+  return { chips: done.chips, text: recipientText([chip]) };
+}
+
+// The field as one line of text: what a draft starts from, and what parseRecipients reads.
+export function recipientString(value: RecipientValue): string {
+  return [recipientText(value.chips), value.text.trim()].filter(Boolean).join(', ');
+}
+
+// Who the field sends to, typed text included.
+export function recipientList(value: RecipientValue): Address[] {
+  return parseRecipients(recipientString(value));
+}
+
+// What a chip shows: the name, or the address when there is none.
+export function recipientLabel(a: Address): string {
+  return a.name?.trim() || a.address;
 }
 
 // Drops addresses already seen, and those in `skip`, ignoring case.
@@ -148,6 +231,52 @@ export function fitAttachments(current: PendingFile[], added: PendingFile[], lim
   if (tooMany) problems.push(`A message can have ${limits.count} attachments at most, so ${tooMany === 1 ? '1 file was' : `${tooMany} files were`} left out.`);
   if (noRoom.length) problems.push(`Attachments can be ${fileSize(limits.total)} together at most, so ${names(noRoom)} ${noRoom.length === 1 ? 'was' : 'were'} left out.`);
   return { files, problem: problems.join(' ') };
+}
+
+// "1 attachment · 340 KB", "3 attachments · 4.2 MB". Only the count while no size is known.
+export function attachmentSummary(files: PendingFile[]): string {
+  const total = files.reduce((sum, f) => sum + f.size, 0);
+  const count = `${files.length} ${files.length === 1 ? 'attachment' : 'attachments'}`;
+  return total > 0 ? `${count} · ${fileSize(total)}` : count;
+}
+
+// Which picture stands for a file in the attachments row.
+export type FileLook = 'image' | 'video' | 'audio' | 'pdf' | 'sheet' | 'archive' | 'text' | 'file';
+
+const LOOKS: Record<string, FileLook> = {
+  pdf: 'pdf',
+  csv: 'sheet',
+  tsv: 'sheet',
+  xls: 'sheet',
+  xlsx: 'sheet',
+  ods: 'sheet',
+  numbers: 'sheet',
+  zip: 'archive',
+  rar: 'archive',
+  '7z': 'archive',
+  tar: 'archive',
+  gz: 'archive',
+  txt: 'text',
+  md: 'text',
+  rtf: 'text',
+  doc: 'text',
+  docx: 'text',
+  odt: 'text',
+  pages: 'text',
+};
+
+// From the content type when it says enough, else from the name's extension.
+export function fileLook(filename: string, contentType: string): FileLook {
+  const type = contentType.split(';')[0].trim().toLowerCase();
+  const major = type.split('/')[0];
+  if (major === 'image' || major === 'video' || major === 'audio') return major;
+  const ext = /\.(\w+)$/.exec(filename.trim())?.[1].toLowerCase() ?? '';
+  if (LOOKS[ext]) return LOOKS[ext];
+  if (type === 'application/pdf') return 'pdf';
+  if (/spreadsheet|excel|csv/.test(type)) return 'sheet';
+  if (/zip|compressed|tar\b/.test(type)) return 'archive';
+  if (major === 'text' || /word|document/.test(type)) return 'text';
+  return 'file';
 }
 
 // Whether leaving now would throw away something the person wrote or attached.
