@@ -2,9 +2,15 @@
 
 A native, open-source mobile app for [OpenInbox](https://github.com/sums001/OpenInbox), the free, self-hosted email that runs in your own Cloudflare account.
 
-It works with **any** OpenInbox server: point it at yours (`mail.example.com`), connect, and read and send your mail from your phone.
+[**Get it on Google Play**](https://play.google.com/store/apps/details?id=com.czbd.openinbox), or download the APK from [Releases](https://github.com/devrkb21/openinbox-mobile/releases/latest).
 
-> **Status: getting ready for Google Play.** It works against a real OpenInbox server today. Not yet built: browser sign-in and labels. Nothing to install from a store yet; see [Releasing](docs/release.md). The work on the OpenInbox side is tracked upstream in [sums001/OpenInbox#49](https://github.com/sums001/OpenInbox/issues/49).
+It works with any OpenInbox server that has the Inbox API: point it at yours (`mail.example.com`), connect, and read and send your mail from your phone.
+
+> **Status: 1.0.0 is on Google Play** for Android 7 and newer.
+>
+> **Your server needs the Inbox API, which OpenInbox itself doesn't have yet:** it's proposed in [sums001/OpenInbox#8](https://github.com/sums001/OpenInbox/pull/8). Until it's merged, the app connects only to a server running the [`deploy` branch of this fork](https://github.com/devrkb21/OpenInbox/tree/deploy), which has everything the app uses. Progress is tracked in [sums001/OpenInbox#49](https://github.com/sums001/OpenInbox/issues/49).
+>
+> Not yet built: browser sign-in, labels and an iOS release.
 
 ## What it does
 
