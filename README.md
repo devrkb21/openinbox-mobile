@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="store/icon-512.png" width="104" alt="OpenInbox Mobile icon">
+<img src="assets/readme/icon.png" width="104" alt="OpenInbox Mobile icon">
 
 # OpenInbox Mobile
 
@@ -22,10 +22,20 @@ The open-source Android app for [OpenInbox](https://github.com/sums001/OpenInbox
 
 ## Screenshots
 
-| | | | |
-| :---: | :---: | :---: | :---: |
-| <img src="assets/readme/inbox.webp" alt="Inbox"> | <img src="assets/readme/conversation.webp" alt="A conversation with an attachment"> | <img src="assets/readme/compose.webp" alt="Writing a message"> | <img src="assets/readme/folders.webp" alt="Accounts and folders"> |
-| <img src="assets/readme/dark.webp" alt="Inbox in dark mode"> | <img src="assets/readme/connect.webp" alt="Connecting a phone"> | <img src="assets/readme/admin.webp" alt="Administration"> | <img src="assets/readme/settings.webp" alt="Settings"> |
+<table>
+  <tr>
+    <td width="25%"><a href="assets/readme/inbox.webp"><img src="assets/readme/inbox.webp" alt="Inbox"></a></td>
+    <td width="25%"><a href="assets/readme/conversation.webp"><img src="assets/readme/conversation.webp" alt="A conversation with an attachment"></a></td>
+    <td width="25%"><a href="assets/readme/compose.webp"><img src="assets/readme/compose.webp" alt="Writing a message"></a></td>
+    <td width="25%"><a href="assets/readme/folders.webp"><img src="assets/readme/folders.webp" alt="Accounts and folders"></a></td>
+  </tr>
+  <tr>
+    <td width="25%"><a href="assets/readme/dark.webp"><img src="assets/readme/dark.webp" alt="Inbox in dark mode"></a></td>
+    <td width="25%"><a href="assets/readme/connect.webp"><img src="assets/readme/connect.webp" alt="Connecting a phone"></a></td>
+    <td width="25%"><a href="assets/readme/admin.webp"><img src="assets/readme/admin.webp" alt="Administration"></a></td>
+    <td width="25%"><a href="assets/readme/settings.webp"><img src="assets/readme/settings.webp" alt="Settings"></a></td>
+  </tr>
+</table>
 
 ## Get started
 
