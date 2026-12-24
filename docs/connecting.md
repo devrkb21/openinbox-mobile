@@ -48,7 +48,7 @@ This is the OAuth 2.0 authorization code flow for native apps:
 
 ## Server endpoints
 
-Tracked in [sums001/OpenInbox#49](https://github.com/sums001/OpenInbox/issues/49). QR pairing is in [sums001/OpenInbox#53](https://github.com/sums001/OpenInbox/pull/53); names may still change in review. The browser flow is not built yet.
+QR pairing is in OpenInbox since [sums001/OpenInbox#53](https://github.com/sums001/OpenInbox/pull/53). The browser flow is not built yet.
 
 | Endpoint | Who calls it | Purpose |
 | --- | --- | --- |

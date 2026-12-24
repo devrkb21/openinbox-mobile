@@ -24,7 +24,7 @@ The Inbox API already covers:
 - messages (list, read, send, cancel a scheduled send);
 - attachment downloads.
 
-It is in [sums001/OpenInbox#8](https://github.com/sums001/OpenInbox/pull/8).
+It is in OpenInbox since [sums001/OpenInbox#8](https://github.com/sums001/OpenInbox/pull/8).
 
 Still needed on the server, each as its own upstream issue and pull request:
 

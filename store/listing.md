@@ -59,7 +59,7 @@ The screenshots show sample mail only (`example.com`), no real addresses. Play n
 > The app and the server are open source (MIT). Code and issues: github.com/devrkb21/openinbox-mobile
 >
 > WHAT YOU NEED
-> An OpenInbox server that has the Inbox API. The original OpenInbox doesn't include it yet, so set yours up from github.com/devrkb21/OpenInbox. It's free and runs in your own Cloudflare account.
+> An OpenInbox server. It's free and runs in your own Cloudflare account: github.com/sums001/OpenInbox. If you set yours up before December 24, 2026, update it first.
 
 **Bangla (bn-BD) translation**
 
@@ -77,7 +77,7 @@ The screenshots show sample mail only (`example.com`), no real addresses. Play n
 > • Admin-দের জন্য: user, inbox, domain, mail flow আর activity, phone থেকেই
 > • কোনো analytics, বিজ্ঞাপন বা tracking নেই; mail শুধু আপনার নিজের server-এ যায়
 >
-> যা লাগবে: Inbox API আছে এমন একটি OpenInbox server। মূল OpenInbox-এ এটি এখনো নেই, তাই server বানান এখান থেকে: github.com/devrkb21/OpenInbox। এটি বিনামূল্যে, আর আপনার নিজের Cloudflare account-এ চলে।
+> যা লাগবে: একটি OpenInbox server। এটি বিনামূল্যে, আর আপনার নিজের Cloudflare account-এ চলে: github.com/sums001/OpenInbox। ২৪ ডিসেম্বর ২০২৬-এর আগে বানানো হলে আগে update করে নিন।
 
 ## App details
 
