@@ -26,23 +26,21 @@ The Inbox API already covers:
 
 It is in OpenInbox since [sums001/OpenInbox#8](https://github.com/sums001/OpenInbox/pull/8).
 
-Still needed on the server, each as its own upstream issue and pull request:
+Also in OpenInbox: connecting phones by QR code and the Devices list ([Connecting a phone](connecting.md)), administration from a phone, new-mail alerts, and actions on a whole folder.
 
-1. **Device tokens:** pairing by QR code, browser sign-in, and a Devices list to revoke them ([Connecting a phone](connecting.md)).
-2. **Changes feed:** `GET /api/v1/changes?since=<cursor>` returns what changed since the last sync, so the app fetches only that. Each mailbox already keeps a `state` counter that every change bumps.
-3. **Compose:** drafts, attachment upload, contact suggestions, the signature.
-4. **Push registration:** a device registers where its notifications go (below).
+Not built yet:
+
+1. **Browser sign-in**, for when you only have the phone.
+2. **Changes feed:** `GET /api/v1/changes?since=<cursor>` would return what changed since the last sync, so the app fetches only that. Until then it asks for the list again every 30 seconds while it's open.
+3. **Compose:** drafts, contact suggestions and the signature.
 
 ## Notifications
 
-OpenInbox already sends Web Push to browsers: encrypted with the browser's key (RFC 8291) and signed with the server's VAPID key. The hard part for a self-hosted app is that a server can't be handed the app publisher's Firebase or Apple credentials. So:
+A phone connected by QR code can register for alerts (`POST /api/v1/device/push`). When mail arrives, the server asks Expo's push service to alert it, which delivers through Google's Firebase Cloud Messaging. The Firebase credentials belong to the app's publisher and stay with Expo, so no server needs them.
 
-- **Android: [UnifiedPush](https://unifiedpush.org).** The app registers with a UnifiedPush distributor on the phone, such as ntfy, which gives it a Web Push endpoint. The server sends to that endpoint exactly as it does to a browser, and only the phone can decrypt the message. The server needs to accept these endpoints for registered devices: HTTPS only, no private addresses.
-- **iOS: a push gateway.** Apple delivers only with the app's own key, so the project runs a small open-source gateway that forwards a server's encrypted push to Apple. The gateway can't read it. Without the gateway, the iOS app checks for new mail in the background.
-- **What a notification shows:** by default the sender only, as in the web app. Subject previews are opt-in.
+An alert says only that mail arrived and for which address: Expo and Google never see the sender, the subject or the text.
 
 ## Releases
 
-- **Builds:** GitHub Actions on every tag.
-- **Android:** APKs on GitHub Releases, F-Droid (UnifiedPush keeps the app free of proprietary push libraries) and Google Play.
-- **iOS:** TestFlight, then the App Store.
+- **Android:** Google Play, and an APK on GitHub Releases. Built with EAS; see [Releasing](release.md).
+- **iOS:** not yet.

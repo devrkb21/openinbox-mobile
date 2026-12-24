@@ -1,64 +1,85 @@
+<div align="center">
+
+<img src="store/icon-512.png" width="104" alt="OpenInbox Mobile icon">
+
 # OpenInbox Mobile
 
-A native, open-source mobile app for [OpenInbox](https://github.com/sums001/OpenInbox), the free, self-hosted email that runs in your own Cloudflare account.
+**Your own email, on your own domains, in your pocket.**<br>
+The open-source Android app for [OpenInbox](https://github.com/sums001/OpenInbox), the free email server that runs in your own Cloudflare account.
 
-[**Get it on Google Play**](https://play.google.com/store/apps/details?id=com.czbd.openinbox), or download the APK from [Releases](https://github.com/devrkb21/openinbox-mobile/releases/latest).
+<a href="https://play.google.com/store/apps/details?id=com.czbd.openinbox"><img src="assets/readme/google-play.png" height="80" alt="Get it on Google Play"></a>
 
-It works with any OpenInbox server: point it at yours (`mail.example.com`), connect, and read and send your mail from your phone.
+[![Download the APK](https://img.shields.io/badge/Download-APK-4f46e5?logo=android&logoColor=white)](https://github.com/devrkb21/openinbox-mobile/releases/latest)
+[![Latest release](https://img.shields.io/github/v/release/devrkb21/openinbox-mobile?color=4f46e5)](https://github.com/devrkb21/openinbox-mobile/releases)
+![Android 7 or newer](https://img.shields.io/badge/Android-7%2B-3ddc84?logo=android&logoColor=white)
+[![License: MIT](https://img.shields.io/badge/license-MIT-4f46e5)](LICENSE)
 
-> **Status: 1.0.0 is on Google Play** for Android 7 and newer.
->
-> **It works with a standard [OpenInbox](https://github.com/sums001/OpenInbox)** set up or updated since December 24, 2026. To update an older one: in your copy on GitHub, open **Actions → Sync upstream → Run workflow** and enter `main` as the version, because the latest release (1.0.0) is from before the app's API.
->
-> Not yet built: browser sign-in, labels and an iOS release.
+[Screenshots](#screenshots) · [Get started](#get-started) · [Features](#features) · [Privacy](#privacy) · [Development](#development)
 
-## What it does
+</div>
 
-- **Connect in seconds.** Scan the QR code OpenInbox shows on your computer (or type the code under it) and click Allow there. Your password never goes into the app. See [Connecting a phone](docs/connecting.md).
-- **Any server, several accounts.** Every OpenInbox is self-hosted, so the app asks for the server's address. Add more than one account and server, and switch between them. Removing an account also disconnects the phone in OpenInbox.
-- **Your mail.** Inbox, Starred, Sent, Drafts, Snoozed, Archive, Spam and Trash, of all your mailboxes or one. Search like the web app.
-- **Act fast.** Swipe to archive or delete, with Undo. Long-press to select several. Star from the list.
-- **Conversations.** Reply, reply all and forward. Open or share attachments. Snooze, mark unread, spam, move to inbox. See every recipient.
-- **Writing.** Attach photos and files, Cc and Bcc, send later, forward with the original attachments. The app asks before throwing away a message you were writing.
-- **Opens at once.** The mail you last saw is kept on the phone, so the app opens on it, also without a connection, then catches up. New mail shows up every 30 seconds, and when you come back to the app.
-- **Administration, for admins.** Allow the phone with Admin access when connecting it, and manage the server from Settings → Administration: an overview with problems, users (add, edit, reset passwords and two-factor), inboxes (aliases and members), domains (health, repair, catch-all, DMARC), mail flow (failed sends, suppressed and blocked addresses) and activity. Changes to the server's credentials stay in the web app.
-- **New-mail notifications.** Your server sends the alert, and it says only that mail arrived and for which address, never who sent it or what it says.
-- **Private by default.** Remote images stay blocked until you allow them, as in the web app (or turn them on in Settings). Light, dark or system theme.
+![OpenInbox: your own email, on your own domains](assets/readme/banner.webp)
 
-## Planned
+## Screenshots
 
-- **Browser sign-in** for when you only have the phone.
-- **Labels**, once the Inbox API lists them.
-- **Releases:** an APK on GitHub, then F-Droid, Google Play and the App Store.
+| | | | |
+| :---: | :---: | :---: | :---: |
+| <img src="assets/readme/inbox.webp" alt="Inbox"> | <img src="assets/readme/conversation.webp" alt="A conversation with an attachment"> | <img src="assets/readme/compose.webp" alt="Writing a message"> | <img src="assets/readme/folders.webp" alt="Accounts and folders"> |
+| <img src="assets/readme/dark.webp" alt="Inbox in dark mode"> | <img src="assets/readme/connect.webp" alt="Connecting a phone"> | <img src="assets/readme/admin.webp" alt="Administration"> | <img src="assets/readme/settings.webp" alt="Settings"> |
 
-## How it fits together
+## Get started
 
-- **App:** [Expo](https://expo.dev) (React Native) with TypeScript, the same language as OpenInbox, so contributors can work on both. One codebase for Android and iOS.
-- **Data:** the app talks only to your server, through OpenInbox's Inbox API (`/api/v1`) with a token issued to this device. There is no OpenInbox Mobile server in between.
-- **Notifications:** your server sends the push itself, encrypted (Web Push, RFC 8030 and RFC 8291), as it already does for browsers.
+1. **Have an OpenInbox server.** [Setting one up](https://github.com/sums001/OpenInbox#deploy) is free and takes a Cloudflare account and a domain.
+2. **Install the app** from [Google Play](https://play.google.com/store/apps/details?id=com.czbd.openinbox), or the [APK](https://github.com/devrkb21/openinbox-mobile/releases/latest).
+3. **Connect.** In OpenInbox on your computer, open **Settings → Devices → Connect a phone**, scan the code with the app, and click **Allow**. Your password never goes into the app.
 
-More in [Architecture](docs/architecture.md).
+No computer at hand? Choose **Use an API key** in the app, with a key from **Settings → API keys** in OpenInbox.
 
-## Roadmap
+> [!NOTE]
+> **Is your server from before December 24, 2026?** Update it first: in your copy of OpenInbox on GitHub, open **Actions → Sync upstream → Run workflow** and enter `main` as the version. The latest release, 1.0.0, is from before the API the app uses.
 
-| Phase | What |
-| --- | --- |
-| 0. Agree on the API | Settle device sign-in, QR pairing, sync and push with the OpenInbox maintainers ([#49](https://github.com/sums001/OpenInbox/issues/49)). |
-| 1. Server | Device tokens and the Devices list, QR pairing, browser sign-in, a changes feed for sync, drafts and attachment upload, push registration. Each is its own upstream issue and pull request. |
-| 2. Android MVP | Add a server, connect (QR or browser), mailboxes and folders, read threads, compose, reply, forward, archive, trash, star, search. |
-| 3. Notifications and offline | UnifiedPush, offline cache, attachments, several accounts. |
-| 4. iOS and releases | iOS build and push gateway. Releases on GitHub (APK), F-Droid, Google Play and the App Store. |
+> [!TIP]
+> The Google Play version and the APK are signed with different keys, so one can't update the other. To switch, uninstall first.
 
-## Running it
+## Features
 
-You need Node.js 22 or later, and an OpenInbox server from December 24, 2026 or later.
+**Your mail**
+- Every folder, for all your mailboxes together or one at a time, and the same search as the web app.
+- Several accounts and servers, side by side.
+- Opens on the mail you last saw, also without a connection, then catches up.
+
+**Act fast**
+- Swipe to archive or delete, with Undo. You choose what each swipe does.
+- Select several conversations, or everything in a folder. Empty Trash and Spam.
+- Star, snooze, mark unread, move to inbox.
+
+**Write**
+- Reply, reply all and forward, with the original attachments.
+- Attach photos and files, Cc and Bcc, send later.
+
+**For admins**
+- Allow the phone with admin access, and manage users, inboxes, domains and mail flow from it. Changes to the server's credentials stay in the web app.
+
+**And**
+- New-mail alerts, light and dark themes, and a notice when an update is out.
+
+## Privacy
+
+- **The app talks only to your server.** There is no OpenInbox Mobile server in between, and no analytics, ads or tracking.
+- **Alerts say only that mail arrived**, and for which address. They never say who sent it or what it says. Your server sends them through Expo's push service and Google's Firebase.
+- **Remote images stay blocked** until you load them, so senders can't tell when you read their mail.
+- **The phone's key** is kept in Android's secure storage. Remove the phone in the app or in OpenInbox, and the key stops working.
+
+Full text: [Privacy policy](PRIVACY.md).
+
+## Development
+
+One codebase in TypeScript with [Expo](https://expo.dev) (React Native). You need Node.js 22 or later, and an OpenInbox server to connect to.
 
 ```sh
 npm install
-npm start          # then press a for Android, i for iOS, w for the web
+npm start          # then press a for Android, w for the web
 ```
-
-To connect, open **Settings → Devices → Connect a phone** in OpenInbox and scan the code (or type it). Or choose **Use an API key**: in OpenInbox, **Settings → API keys**, create one with Read, Send and Modify, and paste it into the app.
 
 ```sh
 npm test           # unit tests
@@ -66,16 +87,25 @@ npm run typecheck
 npm run lint
 ```
 
-The code:
-- `src/app/`: the screens (Expo Router).
-- `src/api/`: the Inbox API client, and connecting by QR code (`pairing.ts`).
-- `src/accounts/`: accounts and tokens in secure storage.
-- `src/components/`: shared pieces, including the sandboxed mail view.
+| Where | What |
+| --- | --- |
+| `src/app/` | The screens (Expo Router) |
+| `src/api/` | The [Inbox API](https://github.com/sums001/OpenInbox/blob/main/API.md) client, and connecting by QR code |
+| `src/accounts/` | Accounts, and their keys in secure storage |
+| `src/components/`, `src/ui/` | Shared pieces, including the sandboxed mail view, and the design system |
 
-## Contributing
+More: [Architecture](docs/architecture.md) · [Connecting a phone](docs/connecting.md) · [Design](docs/design.md) · [Releasing](docs/release.md)
 
-The plan is open for discussion: open an issue here, or [in OpenInbox](https://github.com/sums001/OpenInbox/issues) for anything that touches the server.
+### Not built yet
+
+- [ ] Signing in through the browser, for when you only have the phone
+- [ ] Labels
+- [ ] iOS
+
+Ideas, bug reports and pull requests are welcome: [open an issue](https://github.com/devrkb21/openinbox-mobile/issues). For anything that touches the server, use [OpenInbox's issues](https://github.com/sums001/OpenInbox/issues).
 
 ## License
 
 [MIT](LICENSE), like OpenInbox.
+
+<sub>Google Play and the Google Play logo are trademarks of Google LLC.</sub>
